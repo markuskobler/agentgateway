@@ -392,6 +392,41 @@ jobs:
           IMAGE_REGISTRY: ${{ env.CHART_REGISTRY_IMAGE_BASE }}
           EXTRA_HELM_TAG: ${{ inputs.extra_helm_tag }}
 
+      - name: Install cosign
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+
+      - name: Install flux
+        uses: fluxcd/flux2/action@3fa784edd773d56630bb9f62645e08f70c2cff0a # v2.10.0
+        with:
+          version: 2.10.0
+
+      # flux reads registry credentials from the Docker config, not from the helm login above.
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push CRD manifests
+        run: make -C controller release-crd-manifests
+        env:
+          IMAGE_REGISTRY: ${{ env.CHART_REGISTRY_IMAGE_BASE }}
+          EXTRA_HELM_TAG: ${{ inputs.extra_helm_tag }}
+
+      - name: Sign CRD manifests
+        run: cosign sign --yes ${{ env.CHART_REGISTRY_IMAGE_BASE }}/manifests/agentgateway-crds:v${{ env.VERSION }}
+
+      - name: Bundle CRD manifest
+        run: make -C controller package-agentgateway-crd-manifest
+
+      - name: Upload CRD manifest
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-crds
+          path: controller/_test/agentgateway-crds.yaml
+          if-no-files-found: error
+
   build:
     if: ${{ github.event_name != 'workflow_call' && (github.event_name == 'push' || ! github.event.inputs.skip_gh_release) }}
     needs:
@@ -508,6 +543,12 @@ jobs:
       with:
         pattern: release-binary-*
 
+    - name: Download CRD manifest
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: release-crds
+        path: release-crds
+
     - name: Display structure of downloaded files
       run: |
         ls -R
@@ -531,6 +572,8 @@ jobs:
         # Checksums are generated alongside the binaries in the build-agctl
         # job; verify them instead of recomputing.
         (cd outputs && sha256sum -c agctl-*.sha256)
+        mv release-crds/agentgateway-crds.yaml outputs/agentgateway-crds.yaml
+        sha256sum outputs/agentgateway-crds.yaml > outputs/agentgateway-crds.yaml.sha256
     - name: Create GitHub Release
       uses: softprops/action-gh-release@153bb8e04406b158c6c84fc1615b65b24149a1fe # v2.6.1
       with:
@@ -553,6 +596,9 @@ jobs:
           * `cr.agentgateway.dev/charts/agentgateway:v${{ env.VERSION }}`
           * `cr.agentgateway.dev/charts/agentgateway-crds:v${{ env.VERSION }}`
           * `cr.agentgateway.dev/charts/agentgateway-standalone:v${{ env.VERSION }}`
+
+          **CRDs without Helm** are available as `agentgateway-crds.yaml` below (apply with `kubectl apply --server-side`) and as a Flux OCI artifact:
+          * `${{ env.CHART_REGISTRY_IMAGE_BASE }}/manifests/agentgateway-crds:v${{ env.VERSION }}`
 
           **Binaries** for `agentgateway` and the `agctl` CLI are available below.
 

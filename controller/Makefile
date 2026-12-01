@@ -540,6 +540,28 @@ package-agentgateway-standalone-chart: ## Package the standalone agentgateway ch
 	$(HELM) package $(HELM_PACKAGE_ARGS) --destination $(TEST_ASSET_DIR) $(HELM_CHART_DIR_AGW_STANDALONE); \
 	$(HELM) repo index $(TEST_ASSET_DIR);
 
+# The CRDs as plain manifests, for installs that skip Helm: a single YAML file attached to the GitHub release, and
+# an OCI artifact that a Flux OCIRepository can pull.
+CRD_MANIFEST=$(TEST_ASSET_DIR)/agentgateway-crds.yaml
+CRD_MANIFEST_REPO ?= oci://$(IMAGE_REGISTRY)/manifests/agentgateway-crds
+FLUX ?= flux
+
+.PHONY: package-agentgateway-crd-manifest
+package-agentgateway-crd-manifest: ## Bundle the agentgateway CRDs into one YAML file
+	mkdir -p $(TEST_ASSET_DIR) && \
+	cat $(HELM_CHART_DIR_AGW_CRD)/files/crds/*.yaml > $(CRD_MANIFEST)
+
+.PHONY: release-crd-manifests
+release-crd-manifests: ## Push the agentgateway CRDs as an OCI artifact for Flux
+	$(FLUX) push artifact $(CRD_MANIFEST_REPO):$(HELM_CHART_VERSION_V) \
+		--path=$(HELM_CHART_DIR_AGW_CRD)/files/crds \
+		--reproducible \
+		--source="$$(git config --get remote.origin.url)" \
+		--revision="$(HELM_CHART_VERSION_V)@sha1:$$(git rev-parse HEAD)"
+	@if [ -n "$(EXTRA_HELM_TAG)" ]; then \
+		$(FLUX) tag artifact $(CRD_MANIFEST_REPO):$(HELM_CHART_VERSION_V) --tag $(EXTRA_HELM_TAG); \
+	fi
+
 CHART_NAMES := agentgateway agentgateway-crds agentgateway-standalone
 
 .PHONY: release-charts

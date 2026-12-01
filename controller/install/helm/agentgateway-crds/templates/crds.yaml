@@ -1,6 +1,8 @@
 {{- range $path, $_ := .Files.Glob "files/crds/*.yaml" }}
 {{- $crd := $.Files.Get $path | fromYaml }}
 {{- if hasKey $crd "Error" }}{{ fail (printf "%s: %s" $path $crd.Error) }}{{ end }}
+{{- /* Uninstalling the release, or moving the CRDs out of it, must not delete them and every resource of their kinds. */}}
+{{- $_ := set $crd.metadata.annotations "helm.sh/resource-policy" "keep" }}
 ---
 {{ $crd | toJson }}
 {{- end }}
