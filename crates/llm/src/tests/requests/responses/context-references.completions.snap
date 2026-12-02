@@ -1,0 +1,50 @@
+---
+source: crates/llm/src/golden_tests.rs
+description: src/tests/requests/responses/context-references.json
+info:
+  model: gpt-4o
+  max_output_tokens: 128
+  previous_response_id: resp_previous
+  input:
+    - type: item_reference
+      id: msg_earlier
+    - type: message
+      role: user
+      content:
+        - type: input_text
+          text: And what about tomorrow?
+---
+{
+  "request": {
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "And what about tomorrow?"
+          }
+        ]
+      }
+    ],
+    "model": "gpt-4o",
+    "max_completion_tokens": 128,
+    "stream": false
+  },
+  "parsed": {
+    "input_format": "Responses",
+    "cache_convention": "InputIncludesCache",
+    "request_model": "gpt-4o",
+    "provider": "openai",
+    "streaming": false,
+    "params": {
+      "max_tokens": 128
+    },
+    "prompt": [
+      {
+        "role": "user",
+        "content": "And what about tomorrow?"
+      }
+    ]
+  }
+}
