@@ -1187,13 +1187,13 @@ pub mod reply {
 	use std::collections::HashMap;
 
 	use agent_core::strng;
-	use serde_json::{Map, Value};
+	use serde_json::Value;
 
 	use super::stop_reason;
 	use crate::AIError;
 	use crate::conversion::GeminiThoughtSignature;
 	use crate::conversion::ir::{
-		self, Drops, ReadIntoIr, ReplyPart, Speed, StopReason, Usage, WriteFromIr,
+		self, Drops, ReadIntoIr, ReplyPart, Speed, StopReason, ToolArguments, Usage, WriteFromIr,
 	};
 	use crate::types::completions::typed as completions;
 
@@ -1283,13 +1283,10 @@ pub mod reply {
 			}
 
 			for (idx, call) in message.tool_calls.into_iter().flatten().enumerate() {
-				let path = || format!("choices[0].message.tool_calls[{idx}]");
 				let completions::MessageToolCalls::Function(call) = call else {
-					self.dropped.unread(path);
-					continue;
-				};
-				let Some(arguments) = tool_input(&call.function.arguments) else {
-					self.dropped.unread(path);
+					self
+						.dropped
+						.unread(|| format!("choices[0].message.tool_calls[{idx}]"));
 					continue;
 				};
 				// A Gemini thought signature rides in a reasoning part placed before its tool call.
@@ -1300,23 +1297,12 @@ pub mod reply {
 					});
 				}
 				parts.push(ReplyPart::ToolCall {
-					arguments: Value::Object(arguments),
+					arguments: ToolArguments(call.function.arguments),
 					id: call.id,
 					name: call.function.name,
 				});
 			}
 			parts
-		}
-	}
-
-	fn tool_input(arguments: &str) -> Option<Map<String, Value>> {
-		if arguments.trim().is_empty() {
-			return Some(Map::new());
-		}
-		match serde_json::from_str::<Value>(arguments) {
-			Ok(Value::Object(input)) => Some(input),
-			Ok(Value::Null) => Some(Map::new()),
-			_ => None,
 		}
 	}
 
@@ -1414,7 +1400,7 @@ pub mod reply {
 						id,
 						function: completions::FunctionCall {
 							name,
-							arguments: arguments.to_string(),
+							arguments: arguments.0,
 						},
 						extra_content: None,
 					}),

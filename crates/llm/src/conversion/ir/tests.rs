@@ -764,7 +764,7 @@ fn drops_completions_legacy_function_call() {
 	]));
 	let mut dropped = ir::Drops::new(true);
 	let reply = reply.into_ir(&mut dropped).expect("reads");
-	let Ok(response) = MessagesResponse::from_ir(reply, ());
+	let Ok(response) = MessagesResponse::from_ir(reply, &mut dropped);
 	let wire = serde_json::to_value(response).expect("serializes");
 	assert_eq!(wire["content"], json!([]));
 	assert_eq!(wire["stop_reason"], "end_turn");
@@ -816,7 +816,7 @@ fn reads_tool_arguments(
 	]));
 	let mut dropped = ir::Drops::new(true);
 	let reply = reply.into_ir(&mut dropped).expect("reads");
-	let Ok(response) = MessagesResponse::from_ir(reply, ());
+	let Ok(response) = MessagesResponse::from_ir(reply, &mut dropped);
 	let wire = serde_json::to_value(response).expect("serializes");
 	let dropped = dropped
 		.list
@@ -830,7 +830,7 @@ fn reads_tool_arguments(
 		},
 		None => {
 			assert_eq!(wire["content"], json!([]));
-			assert_eq!(dropped, ["choices[0].message.tool_calls[0]"]);
+			assert_eq!(dropped, ["tool call call_1"]);
 		},
 	}
 	assert_eq!(wire["stop_reason"], expected_stop_reason);
@@ -845,8 +845,9 @@ fn skips_empty_completions_text_and_refusal() {
 			"refusal": "",
 		}},
 	]));
-	let reply = reply.into_ir(&mut ir::Drops::new(true)).expect("reads");
-	let Ok(response) = MessagesResponse::from_ir(reply, ());
+	let mut dropped = ir::Drops::new(true);
+	let reply = reply.into_ir(&mut dropped).expect("reads");
+	let Ok(response) = MessagesResponse::from_ir(reply, &mut dropped);
 	let wire = serde_json::to_value(response).expect("serializes");
 	assert_eq!(wire["content"], json!([]));
 	assert_eq!(wire["stop_reason"], "end_turn");
@@ -884,7 +885,7 @@ fn splits_cache_from_input() {
 fn responses_reply_to_messages(reply: responses::Response) -> (MessagesResponse, Vec<Dropped>) {
 	let mut dropped = ir::Drops::new(true);
 	let reply = reply.into_ir(&mut dropped).expect("reads");
-	let Ok(response) = MessagesResponse::from_ir(reply, ());
+	let Ok(response) = MessagesResponse::from_ir(reply, &mut dropped);
 	(response, dropped.list)
 }
 

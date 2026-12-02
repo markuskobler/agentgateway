@@ -1183,9 +1183,9 @@ pub mod request {
 pub mod reply {
 	use serde_json::Value;
 
-	use super::token_count;
+	use super::{token_count, write_citations};
 	use crate::conversion::ir::{
-		self, Citation, Drops, ReadIntoIr, ReplyPart, StopReason, Usage, WriteFromIr,
+		self, Citation, Drops, ReadIntoIr, ReplyPart, StopReason, ToolArguments, Usage, WriteFromIr,
 	};
 	use crate::types::messages::typed as messages;
 
@@ -1231,7 +1231,7 @@ pub mod reply {
 					} => ReplyPart::ToolCall {
 						id,
 						name,
-						arguments: input,
+						arguments: ToolArguments(input.to_string()),
 					},
 					messages::ContentBlock::RedactedThinking { .. }
 					| messages::ContentBlock::ServerToolUse { .. }
@@ -1331,11 +1331,11 @@ pub mod reply {
 	}
 
 	impl WriteFromIr<ir::Reply> for messages::MessagesResponse {
-		type Context<'a> = ();
+		type Context<'a> = &'a mut Drops;
 		type Error = std::convert::Infallible;
 
-		/// Every reply part has a Messages form, so nothing is dropped.
-		fn from_ir(reply: ir::Reply, (): Self::Context<'_>) -> Result<Self, Self::Error> {
+		/// Leaves out tool calls whose arguments Messages cannot carry.
+		fn from_ir(reply: ir::Reply, dropped: Self::Context<'_>) -> Result<Self, Self::Error> {
 			let ir::Reply {
 				id,
 				model,
@@ -1345,15 +1345,21 @@ pub mod reply {
 				speed,
 				service_tier,
 			} = reply;
+			// A tool call Messages cannot carry is left out before the stop reason is chosen, so a turn
+			// without a call does not report `tool_use`.
+			let parts: Vec<ReplyPart> = parts
+				.into_iter()
+				.filter(|part| match part {
+					ReplyPart::ToolCall { id, arguments, .. } => keeps_tool_call(id, arguments, dropped),
+					_ => true,
+				})
+				.collect();
 			let (stop_reason, stop_sequence) = match stop_reason {
 				StopReason::StopSequence(sequence) => (messages::StopReason::StopSequence, Some(sequence)),
 				reason => (write_stop_reason(&reason, &parts), None),
 			};
 			Ok(Self {
-				content: parts
-					.into_iter()
-					.map(messages::ContentBlock::from)
-					.collect(),
+				content: parts.into_iter().map(write_part).collect(),
 				stop_reason: Some(stop_reason),
 				stop_sequence,
 				usage: messages::Usage {
@@ -1391,6 +1397,45 @@ pub mod reply {
 			StopReason::ContentFilter => messages::StopReason::Refusal,
 			StopReason::ContextWindow => messages::StopReason::ModelContextWindowExceeded,
 		}
+	}
+
+	fn write_part(part: ReplyPart) -> messages::ContentBlock {
+		match part {
+			ReplyPart::Text { text, citations } => {
+				messages::ContentBlock::Text(messages::ContentTextBlock {
+					text,
+					citations: write_citations(citations),
+					cache_control: None,
+				})
+			},
+			ReplyPart::Refusal(text) => messages::ContentBlock::text(text),
+			ReplyPart::Reasoning { text, signature } => messages::ContentBlock::Thinking {
+				thinking: text,
+				signature,
+			},
+			ReplyPart::ToolCall {
+				id,
+				name,
+				arguments,
+			} => messages::ContentBlock::ToolUse {
+				input: arguments
+					.to_object()
+					.expect("kept tool calls have an object input"),
+				id,
+				name,
+				cache_control: None,
+			},
+		}
+	}
+
+	/// Messages takes a tool input only as an object, so a call whose arguments are cut off or are
+	/// not an object is left out rather than reach the client as a call it cannot run as sent.
+	fn keeps_tool_call(id: &str, arguments: &ToolArguments, dropped: &mut Drops) -> bool {
+		let kept = arguments.to_object().is_some();
+		if !kept {
+			dropped.unsupported(|| format!("tool call {id}"));
+		}
+		kept
 	}
 }
 
@@ -1504,33 +1549,6 @@ impl From<ir::OutputFormat> for messages::OutputFormat {
 			ir::OutputFormat::JsonSchema { schema, .. } => schema,
 		};
 		Self::JsonSchema { schema }
-	}
-}
-
-impl From<ir::ReplyPart> for messages::ContentBlock {
-	fn from(part: ir::ReplyPart) -> Self {
-		match part {
-			ir::ReplyPart::Text { text, citations } => Self::Text(messages::ContentTextBlock {
-				text,
-				citations: write_citations(citations),
-				cache_control: None,
-			}),
-			ir::ReplyPart::Refusal(text) => Self::text(text),
-			ir::ReplyPart::Reasoning { text, signature } => Self::Thinking {
-				thinking: text,
-				signature,
-			},
-			ir::ReplyPart::ToolCall {
-				id,
-				name,
-				arguments,
-			} => Self::ToolUse {
-				id,
-				name,
-				input: arguments,
-				cache_control: None,
-			},
-		}
 	}
 }
 
