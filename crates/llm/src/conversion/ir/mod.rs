@@ -84,6 +84,8 @@ pub enum ItemKind {
 	Message {
 		role: Role,
 		parts: Vec<(Location, Part)>,
+		/// The client sent one plain string, which some destinations keep as a string.
+		plain: bool,
 	},
 	Reasoning {
 		text: String,
@@ -454,8 +456,31 @@ pub enum ReplyPart {
 	ToolCall {
 		id: String,
 		name: String,
-		arguments: Value,
+		arguments: ToolArguments,
 	},
+}
+
+/// Tool-call arguments as the provider sent them, which may be cut off by the token limit or not
+/// JSON at all. Each writer takes the form its API allows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolArguments(pub String);
+
+impl ToolArguments {
+	pub fn into_text(self) -> String {
+		self.0
+	}
+
+	/// The arguments as an object; empty or `null` arguments mean no input.
+	pub fn to_object(&self) -> Option<Value> {
+		if self.0.trim().is_empty() {
+			return Some(Value::Object(serde_json::Map::new()));
+		}
+		match serde_json::from_str::<Value>(&self.0).ok()? {
+			Value::Null => Some(Value::Object(serde_json::Map::new())),
+			input @ Value::Object(_) => Some(input),
+			_ => None,
+		}
+	}
 }
 
 /// A web page the reply text cites.
@@ -486,6 +511,8 @@ pub struct Usage {
 	/// `None` when the provider did not say, which is not the same as zero.
 	pub cache_read_tokens: Option<u64>,
 	pub cache_write_tokens: Option<u64>,
+	/// Reasoning tokens, counted within `output_tokens`.
+	pub reasoning_tokens: Option<u64>,
 	pub input_audio_tokens: Option<u64>,
 	pub output_audio_tokens: Option<u64>,
 }

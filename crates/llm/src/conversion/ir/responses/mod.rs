@@ -9,21 +9,619 @@ use crate::conversion::ir::{self, Speed};
 use crate::types::responses::typed as responses;
 
 pub mod request {
+	use std::collections::BTreeMap;
+
 	use agent_core::strng;
 	use rand::RngExt;
 	use serde_json::{Map, Value, json};
 
-	use super::unsupported;
+	use super::{enum_name, unsupported};
 	use crate::AIError;
 	use crate::conversion::ir::{
-		self, CacheMark, Document, Drops, Effort, Instructions, Item, ItemKind, Location, Part,
-		Reasoning, ReasoningMode, Role, Source, TextPart, Tool, ToolResultContent, ToolResultPart,
-		WriteFromIr, base64_data_url, keep_cache,
+		self, CacheMark, Document, Drops, Effort, File, ImageDetail, Instructions, Item, ItemKind,
+		Location, OutputFormat, Part, ReadIntoIr, Reasoning, ReasoningField, ReasoningMode, Role,
+		Source, Speed, TextPart, Tool, ToolChoice, ToolResultContent, ToolResultPart, WriteFromIr,
+		base64_data_url, keep_cache,
 	};
-	use crate::conversion::{supports_prompt_cache_breakpoint, supports_reasoning_effort};
+	use crate::conversion::{
+		GeminiThoughtSignature, supports_prompt_cache_breakpoint, supports_reasoning_effort,
+	};
 	use crate::types::responses::{
 		RawInputItem, Request as PassthroughRequest, RequestInput, RequestReasoning, typed as responses,
 	};
+
+	impl ReadIntoIr<ir::Request> for responses::CreateResponse {
+		type Context<'a> = &'a mut Drops;
+		type Error = AIError;
+
+		/// Reads a Responses request. Namespace tools must already be flattened: the caller keeps the
+		/// map that restores their names in the reply.
+		fn into_ir(self, dropped: Self::Context<'_>) -> Result<ir::Request, Self::Error> {
+			let mut reader = Reader { dropped };
+			#[expect(
+				deprecated,
+				reason = "deprecated fields are still recorded when a client sends them"
+			)]
+			let Self {
+				background,
+				conversation,
+				include,
+				input,
+				instructions,
+				max_output_tokens,
+				max_tool_calls,
+				metadata,
+				model,
+				parallel_tool_calls,
+				previous_response_id,
+				prompt,
+				prompt_cache_key,
+				prompt_cache_retention,
+				reasoning,
+				safety_identifier,
+				service_tier,
+				store,
+				stream,
+				stream_options,
+				temperature,
+				text,
+				tool_choice,
+				tools,
+				top_logprobs,
+				top_p,
+				truncation,
+				context_management,
+				prompt_cache_options,
+				moderation,
+				access_programs,
+			} = self;
+			// Stored conversation state lives with OpenAI; without it the provider sees only `input`.
+			for (field, present) in [
+				("background", background.is_some()),
+				("conversation", conversation.is_some()),
+				("include", include.is_some()),
+				("max_tool_calls", max_tool_calls.is_some()),
+				("metadata", metadata.is_some()),
+				("previous_response_id", previous_response_id.is_some()),
+				("prompt", prompt.is_some()),
+				("prompt_cache_key", prompt_cache_key.is_some()),
+				("prompt_cache_retention", prompt_cache_retention.is_some()),
+				("safety_identifier", safety_identifier.is_some()),
+				("store", store.is_some()),
+				("stream_options", stream_options.is_some()),
+				("top_logprobs", top_logprobs.is_some()),
+				("truncation", truncation.is_some()),
+				("context_management", context_management.is_some()),
+				("prompt_cache_options", prompt_cache_options.is_some()),
+				("moderation", moderation.is_some()),
+				("access_programs", access_programs.is_some()),
+			] {
+				if present {
+					reader.dropped.unread(field);
+				}
+			}
+
+			let mut history = match input {
+				responses::InputParam::Text(text) => {
+					let location = Location {
+						field: "input",
+						index: 0,
+						part: None,
+						member: None,
+					};
+					vec![Item {
+						location,
+						kind: ItemKind::Message {
+							role: Role::User,
+							parts: vec![(location, Part::Text(text.into()))],
+							plain: false,
+						},
+					}]
+				},
+				responses::InputParam::Items(items) => reader.read_items(items)?,
+			};
+			// Instructions lead the history as a developer message.
+			if let Some(instructions) = instructions {
+				let location = Location {
+					field: "instructions",
+					index: 0,
+					part: None,
+					member: None,
+				};
+				history.insert(
+					0,
+					Item {
+						location,
+						kind: ItemKind::Message {
+							role: Role::Developer,
+							parts: vec![(location, Part::Text(instructions.into()))],
+							plain: true,
+						},
+					},
+				);
+			}
+			let tools = reader.read_tools(tools.unwrap_or_default())?;
+			let (output_format, verbosity) = text
+				.map(|text| (read_output_format(text.format), text.verbosity))
+				.unzip();
+			if verbosity.flatten().is_some() {
+				reader.dropped.unread("text.verbosity");
+			}
+
+			Ok(ir::Request {
+				model,
+				max_output_tokens: max_output_tokens.map(|tokens| tokens as usize),
+				instructions: None,
+				history,
+				temperature,
+				top_p,
+				top_k: None,
+				stop_sequences: Vec::new(),
+				stream: stream.unwrap_or_default(),
+				reasoning: reasoning.map_or_default(|reasoning| reader.read_reasoning(reasoning)),
+				output_format: output_format.flatten(),
+				metadata: BTreeMap::new(),
+				tool_choice: tool_choice.and_then(|choice| reader.read_tool_choice(choice, &tools)),
+				tools,
+				parallel_tool_calls,
+				cache: None,
+				speed: service_tier.and_then(|tier| reader.read_speed(&tier)),
+			})
+		}
+	}
+
+	struct Reader<'a> {
+		dropped: &'a mut Drops,
+	}
+
+	impl Reader<'_> {
+		fn read_items(&mut self, items: Vec<responses::InputItem>) -> Result<Vec<Item>, AIError> {
+			let mut history = Vec::with_capacity(items.len());
+			for (index, item) in items.into_iter().enumerate() {
+				let location = Location {
+					field: "input",
+					index,
+					part: None,
+					member: None,
+				};
+				if let Some(kind) = self.read_item(item, location)? {
+					history.push(Item { location, kind });
+				}
+			}
+			Ok(history)
+		}
+
+		/// `None` for an item that has no meaning outside OpenAI, already recorded as unread.
+		fn read_item(
+			&mut self,
+			item: responses::InputItem,
+			location: Location,
+		) -> Result<Option<ItemKind>, AIError> {
+			let item = match item {
+				responses::InputItem::EasyMessage(responses::EasyInputMessage {
+					role, content, ..
+				}) => {
+					let role = match role {
+						responses::Role::User => Role::User,
+						responses::Role::Assistant => Role::Assistant,
+						responses::Role::System | responses::Role::Developer => Role::Developer,
+					};
+					let kind = match content {
+						responses::EasyInputContent::Text(text) => ItemKind::Message {
+							role,
+							parts: vec![(location, Part::Text(text.into()))],
+							plain: true,
+						},
+						responses::EasyInputContent::ContentList(parts) => ItemKind::Message {
+							role,
+							parts: self.read_content(role, parts, location)?,
+							plain: false,
+						},
+					};
+					return Ok(Some(kind));
+				},
+				responses::InputItem::Item(item) => item,
+				responses::InputItem::ItemReference(_)
+				| responses::InputItem::Program(_)
+				| responses::InputItem::ProgramOutput(_)
+				| responses::InputItem::CompactionTrigger(_) => {
+					self.dropped.unread(|| location.to_string());
+					return Ok(None);
+				},
+			};
+			Ok(Some(match item {
+				responses::Item::Message(responses::MessageItem::Input(responses::InputMessage {
+					content,
+					role,
+					..
+				})) => {
+					let role = match role {
+						responses::InputRole::User => Role::User,
+						responses::InputRole::System => Role::System,
+						responses::InputRole::Developer => Role::Developer,
+					};
+					ItemKind::Message {
+						role,
+						parts: self.read_content(role, content, location)?,
+						plain: false,
+					}
+				},
+				responses::Item::Message(responses::MessageItem::Output(message)) => ItemKind::Message {
+					role: Role::Assistant,
+					parts: self.read_output_content(message.content, location),
+					plain: true,
+				},
+				// Only the Gemini signature carriers this gateway writes mean anything to another provider.
+				responses::Item::Reasoning(responses::ReasoningItem {
+					encrypted_content: Some(signature),
+					..
+				}) if GeminiThoughtSignature::decode(&signature).is_some() => ItemKind::Reasoning {
+					text: String::new(),
+					signature,
+				},
+				responses::Item::FunctionCall(responses::FunctionToolCall {
+					arguments,
+					call_id,
+					name,
+					..
+				}) => ItemKind::ToolCall {
+					id: call_id,
+					name,
+					arguments,
+					cache: None,
+				},
+				responses::Item::FunctionCallOutput(responses::FunctionCallOutputItemParam {
+					call_id: Some(call_id),
+					output,
+					..
+				}) if !call_id.is_empty() => ItemKind::ToolResult {
+					call_id,
+					content: ToolResultContent::Text(match output {
+						responses::FunctionCallOutput::Text(text) => text,
+						responses::FunctionCallOutput::Content(parts) => self.read_tool_output(parts, location),
+					}),
+					is_error: None,
+					cache: None,
+				},
+				// A custom call's free-form text is sent as a JSON string.
+				responses::Item::CustomToolCall(responses::CustomToolCall {
+					call_id,
+					input,
+					name,
+					..
+				}) => ItemKind::ToolCall {
+					id: call_id,
+					name,
+					arguments: Value::String(input).to_string(),
+					cache: None,
+				},
+				responses::Item::CustomToolCallOutput(responses::CustomToolCallOutput {
+					call_id,
+					output,
+					..
+				}) => ItemKind::ToolResult {
+					call_id,
+					content: match output {
+						responses::CustomToolCallOutputOutput::Text(text) => ToolResultContent::Text(text),
+						responses::CustomToolCallOutputOutput::List(_) => {
+							self.dropped.unread(|| location.to_string());
+							return Ok(None);
+						},
+					},
+					is_error: None,
+					cache: None,
+				},
+				_ => {
+					self.dropped.unread(|| location.to_string());
+					return Ok(None);
+				},
+			}))
+		}
+
+		/// Refuses media outside user turns, which the Responses API itself rejects.
+		fn read_content(
+			&mut self,
+			role: Role,
+			content: Vec<responses::InputContent>,
+			location: Location,
+		) -> Result<Vec<(Location, Part)>, AIError> {
+			let mut parts = Vec::with_capacity(content.len());
+			for (index, part) in content.into_iter().enumerate() {
+				let location = Location {
+					part: Some(index),
+					..location
+				};
+				let part = match part {
+					responses::InputContent::InputText(responses::InputTextContent {
+						text,
+						prompt_cache_breakpoint,
+					}) => Part::Text(TextPart {
+						text,
+						citations: None,
+						cache: prompt_cache_breakpoint.map(CacheMark::from),
+					}),
+					responses::InputContent::InputImage(_) | responses::InputContent::InputFile(_)
+						if role != Role::User =>
+					{
+						return unsupported(
+							"responses image and file inputs are allowed only in user messages",
+						);
+					},
+					responses::InputContent::InputImage(responses::InputImageContent {
+						detail,
+						file_id,
+						image_url,
+						prompt_cache_breakpoint,
+					}) => Part::Image {
+						source: read_image_source(image_url, file_id),
+						detail: Some(detail.into()),
+						cache: prompt_cache_breakpoint.map(CacheMark::from),
+					},
+					responses::InputContent::InputFile(responses::InputFileContent {
+						file_data,
+						file_id,
+						file_url,
+						filename,
+						detail,
+						prompt_cache_breakpoint,
+					}) => {
+						if detail.is_some() {
+							self.dropped.unread(|| format!("{location}.detail"));
+						}
+						Part::File(File {
+							data: file_data,
+							id: file_id,
+							url: file_url,
+							filename,
+							cache: prompt_cache_breakpoint.map(CacheMark::from),
+						})
+					},
+				};
+				parts.push((location, part));
+			}
+			Ok(parts)
+		}
+
+		/// The output text joins into one part, as one string.
+		fn read_output_content(
+			&mut self,
+			content: Vec<responses::OutputMessageContent>,
+			location: Location,
+		) -> Vec<(Location, Part)> {
+			let mut texts = Vec::with_capacity(content.len());
+			for (index, part) in content.into_iter().enumerate() {
+				let location = Location {
+					part: Some(index),
+					..location
+				};
+				match part {
+					responses::OutputMessageContent::OutputText(responses::OutputTextContent {
+						text,
+						annotations,
+						..
+					}) => {
+						if !annotations.is_empty() {
+							self.dropped.unread(|| format!("{location}.annotations"));
+						}
+						texts.push(text);
+					},
+					responses::OutputMessageContent::Refusal(_) => {
+						self.dropped.unread(|| location.to_string());
+					},
+				}
+			}
+			let text = texts.join("\n");
+			if text.is_empty() {
+				return Vec::new();
+			}
+			vec![(location, Part::Text(text.into()))]
+		}
+
+		/// Tool output is sent as its text parts joined into one string.
+		fn read_tool_output(
+			&mut self,
+			content: Vec<responses::InputContent>,
+			location: Location,
+		) -> String {
+			let mut texts = Vec::with_capacity(content.len());
+			for (index, part) in content.into_iter().enumerate() {
+				match part {
+					responses::InputContent::InputText(responses::InputTextContent {
+						text,
+						prompt_cache_breakpoint,
+					}) => {
+						if prompt_cache_breakpoint.is_some() {
+							self
+								.dropped
+								.unread(|| format!("{location}.output[{index}].prompt_cache_breakpoint"));
+						}
+						texts.push(text);
+					},
+					responses::InputContent::InputImage(_) | responses::InputContent::InputFile(_) => {
+						self
+							.dropped
+							.unread(|| format!("{location}.output[{index}]"));
+					},
+				}
+			}
+			texts.join("\n")
+		}
+
+		fn read_reasoning(&mut self, reasoning: responses::Reasoning) -> Reasoning {
+			let responses::Reasoning {
+				effort,
+				summary,
+				mode,
+				context,
+			} = reasoning;
+			if mode.is_some() {
+				self.dropped.unread("reasoning.mode");
+			}
+			if context.is_some() {
+				self.dropped.unread("reasoning.context");
+			}
+			Reasoning {
+				mode: None,
+				effort: self
+					.read_effort(effort)
+					.map(|effort| ReasoningField::new(effort, "reasoning.effort")),
+				display: summary
+					.map(|summary| ReasoningField::new(enum_name(&summary), "reasoning.summary")),
+			}
+		}
+
+		/// Tools OpenAI runs itself become server tools, which a writer can drop by name.
+		/// An effort of `none` is left for the provider's default.
+		fn read_effort(&mut self, effort: Option<responses::ReasoningEffort>) -> Option<ir::Effort> {
+			match effort? {
+				responses::ReasoningEffort::None => {
+					self.dropped.unread("reasoning.effort");
+					None
+				},
+				effort => Some(effort.into()),
+			}
+		}
+
+		fn read_tools(&mut self, tools: Vec<responses::Tool>) -> Result<Vec<Tool>, AIError> {
+			let mut out = Vec::with_capacity(tools.len());
+			for (index, tool) in tools.into_iter().enumerate() {
+				out.push(match tool {
+					responses::Tool::Function(responses::FunctionTool {
+						name,
+						parameters,
+						strict,
+						description,
+						defer_loading,
+						r#async,
+						output_schema,
+						allowed_callers,
+					}) => {
+						for (field, present) in [
+							("defer_loading", defer_loading.is_some()),
+							("async", r#async.is_some()),
+							("output_schema", output_schema.is_some()),
+							("allowed_callers", allowed_callers.is_some()),
+						] {
+							if present {
+								self.dropped.unread(|| format!("tools[{index}].{field}"));
+							}
+						}
+						Tool::Function {
+							name,
+							description,
+							parameters,
+							strict,
+							cache: None,
+						}
+					},
+					responses::Tool::Custom(responses::CustomToolParam {
+						name,
+						description,
+						format,
+						..
+					}) => Tool::Custom {
+						name,
+						description,
+						format: serde_json::to_value(format).map_err(AIError::RequestMarshal)?,
+					},
+					tool => {
+						let Value::Object(mut config) =
+							serde_json::to_value(tool).map_err(AIError::RequestMarshal)?
+						else {
+							unreachable!("Responses tools serialize as objects");
+						};
+						let Some(Value::String(kind)) = config.remove("type") else {
+							unreachable!("Responses tools are tagged by type");
+						};
+						Tool::Server {
+							name: kind.clone(),
+							kind,
+							cache: None,
+							config: config.into_iter().collect(),
+						}
+					},
+				});
+			}
+			Ok(out)
+		}
+
+		fn read_speed(&mut self, tier: &responses::ServiceTierResponses) -> Option<Speed> {
+			let speed = super::read_speed(tier);
+			if speed.is_none() {
+				self.dropped.unread("service_tier");
+			}
+			speed
+		}
+
+		/// Only a function or mode choice is sent, and only with a function tool to choose from.
+		fn read_tool_choice(
+			&mut self,
+			choice: responses::ToolChoiceParam,
+			tools: &[Tool],
+		) -> Option<ToolChoice> {
+			let choice = match choice {
+				responses::ToolChoiceParam::Option(responses::ToolChoiceOptions::Auto) => ToolChoice::Auto,
+				responses::ToolChoiceParam::Option(responses::ToolChoiceOptions::Required) => {
+					ToolChoice::Required
+				},
+				responses::ToolChoiceParam::Option(responses::ToolChoiceOptions::None) => ToolChoice::None,
+				responses::ToolChoiceParam::Function(responses::ToolChoiceFunction { name }) => {
+					ToolChoice::Tool(name)
+				},
+				responses::ToolChoiceParam::Custom(_)
+				| responses::ToolChoiceParam::BuiltIn(_)
+				| responses::ToolChoiceParam::AllowedTools(_)
+				| responses::ToolChoiceParam::Mcp(_)
+				| responses::ToolChoiceParam::ProgrammaticToolCalling
+				| responses::ToolChoiceParam::ApplyPatch
+				| responses::ToolChoiceParam::Shell => {
+					self.dropped.unread("tool_choice");
+					return None;
+				},
+			};
+			if !tools
+				.iter()
+				.any(|tool| matches!(tool, Tool::Function { .. }))
+			{
+				self.dropped.unread("tool_choice");
+				return None;
+			}
+			Some(choice)
+		}
+	}
+
+	fn read_image_source(image_url: Option<String>, file_id: Option<String>) -> Source {
+		match (
+			image_url.filter(|url| !url.is_empty()),
+			file_id.filter(|id| !id.is_empty()),
+		) {
+			(Some(url), _) => Source::Url(url),
+			(None, Some(id)) => Source::File(id),
+			(None, None) => Source::Incomplete("responses input_image missing image_url and file_id"),
+		}
+	}
+
+	fn read_output_format(
+		format: responses::TextResponseFormatConfiguration,
+	) -> Option<OutputFormat> {
+		match format {
+			responses::TextResponseFormatConfiguration::Text => None,
+			responses::TextResponseFormatConfiguration::JsonObject => Some(OutputFormat::JsonObject),
+			responses::TextResponseFormatConfiguration::JsonSchema(
+				responses::ResponseFormatJsonSchema {
+					description,
+					name,
+					schema,
+					strict,
+				},
+			) => Some(OutputFormat::JsonSchema {
+				name: Some(name),
+				description,
+				schema,
+				strict,
+			}),
+		}
+	}
 
 	impl WriteFromIr<ir::Request> for PassthroughRequest {
 		type Context<'a> = &'a mut Drops;
@@ -257,7 +855,20 @@ pub mod request {
 						value.insert("strict".to_string(), Value::Bool(strict.unwrap_or(false)));
 						out.push(Value::Object(value));
 					},
-					Tool::Custom { .. } => self.dropped.unsupported(|| format!("tools[{index}]")),
+					Tool::Custom {
+						name,
+						description,
+						format,
+					} => {
+						let mut value = Map::new();
+						value.insert("type".to_string(), Value::String("custom".to_string()));
+						value.insert("name".to_string(), Value::String(name));
+						if let Some(description) = description {
+							value.insert("description".to_string(), Value::String(description));
+						}
+						value.insert("format".to_string(), format);
+						out.push(Value::Object(value));
+					},
 					// Responses cannot run an Anthropic server tool; drop it rather than fail the request.
 					Tool::Server { kind, .. } => {
 						tracing::warn!(%kind, "unsupported server tool in responses conversion");
@@ -275,15 +886,23 @@ pub mod request {
 				ItemKind::Message {
 					role: Role::User,
 					parts,
+					..
 				} => self.user_message(parts, out)?,
 				ItemKind::Message {
 					role: Role::Assistant,
 					parts,
+					..
 				} => self.assistant_message(parts, out),
 				ItemKind::Message {
-					role: Role::System | Role::Developer,
+					role: Role::System,
 					parts,
-				} => self.system_message(parts, out),
+					..
+				} => self.system_message("system", parts, out),
+				ItemKind::Message {
+					role: Role::Developer,
+					parts,
+					..
+				} => self.system_message("developer", parts, out),
 				ItemKind::ToolCall {
 					id,
 					name,
@@ -342,13 +961,21 @@ pub mod request {
 				let path = || location.to_string();
 				match part {
 					Part::Text(text) => content.push(self.input_text(text, path)),
-					Part::Image { source, cache, .. } => {
-						let mut value = image(source)?;
+					Part::Image {
+						source,
+						detail,
+						cache,
+					} => {
+						let mut value = image(source, detail)?;
 						self.mark(&mut value, cache, path);
 						content.push(value);
 					},
 					Part::Document(document) => content.push(self.document(document, path)?),
-					Part::File(_) => self.dropped.unsupported(path),
+					Part::File(file) => {
+						let mut value = input_file(file.data, file.id, file.url, file.filename);
+						self.mark(&mut value, file.cache, path);
+						content.push(value);
+					},
 				}
 			}
 			push_input_message("user", content, out);
@@ -382,7 +1009,12 @@ pub mod request {
 			push_output_message(content, out);
 		}
 
-		fn system_message(&mut self, parts: Vec<(Location, Part)>, out: &mut Vec<RawInputItem>) {
+		fn system_message(
+			&mut self,
+			role: &'static str,
+			parts: Vec<(Location, Part)>,
+			out: &mut Vec<RawInputItem>,
+		) {
 			let mut content = Vec::with_capacity(parts.len());
 			for (location, part) in parts {
 				let path = || location.to_string();
@@ -391,7 +1023,7 @@ pub mod request {
 					Part::Image { .. } | Part::Document(_) | Part::File(_) => self.dropped.unsupported(path),
 				}
 			}
-			push_input_message("system", content, out);
+			push_input_message(role, content, out);
 		}
 
 		fn input_text(&mut self, part: TextPart, path: impl Fn() -> String) -> Value {
@@ -500,7 +1132,7 @@ pub mod request {
 						values.push(value);
 					},
 					ToolResultPart::Image { source, cache } => {
-						let mut value = image(source)?;
+						let mut value = image(source, None)?;
 						self.mark(&mut value, cache, part_path);
 						values.push(value);
 					},
@@ -562,28 +1194,55 @@ pub mod request {
 		}
 	}
 
-	fn image(source: Source) -> Result<Value, AIError> {
+	fn image(source: Source, detail: Option<ImageDetail>) -> Result<Value, AIError> {
+		let detail = match detail {
+			None | Some(ImageDetail::Auto) => "auto",
+			Some(ImageDetail::Low) => "low",
+			Some(ImageDetail::High) => "high",
+			Some(ImageDetail::Original) => "original",
+		};
 		match source {
 			Source::Base64 { media_type, data } => Ok(json!({
 				"type": "input_image",
 				"image_url": base64_data_url(&media_type, &data),
-				"detail": "auto",
+				"detail": detail,
 			})),
 			Source::Url(url) => Ok(json!({
 				"type": "input_image",
 				"image_url": url,
-				"detail": "auto",
+				"detail": detail,
 			})),
 			Source::File(file_id) => Ok(json!({
 				"type": "input_image",
 				"file_id": file_id,
-				"detail": "auto",
+				"detail": detail,
 			})),
 			Source::Text(_) | Source::Other(_) => {
 				unsupported("messages image source cannot be represented by responses")
 			},
 			Source::Incomplete(reason) => unsupported(reason),
 		}
+	}
+
+	fn input_file(
+		data: Option<String>,
+		id: Option<String>,
+		url: Option<String>,
+		filename: Option<String>,
+	) -> Value {
+		let mut part = Map::new();
+		part.insert("type".to_string(), Value::String("input_file".to_string()));
+		for (key, field) in [
+			("file_data", data),
+			("file_id", id),
+			("file_url", url),
+			("filename", filename),
+		] {
+			if let Some(field) = field {
+				part.insert(key.to_string(), Value::String(field));
+			}
+		}
+		Value::Object(part)
 	}
 
 	/// An `input_text` part that takes ownership of `text`; `json!` would copy it.
@@ -630,14 +1289,17 @@ pub mod request {
 
 pub mod reply {
 	use agent_core::strng;
+	use rand::RngExt;
 	use serde::Deserialize;
 
 	use super::unsupported;
+	use crate::conversion::GeminiThoughtSignature;
 	use crate::conversion::ir::{
-		Citation, Drops, ReadIntoIr, Reply, ReplyPart, Speed, StopReason, Usage,
+		Citation, Drops, ReadIntoIr, Reply, ReplyPart, Speed, StopReason, ToolArguments, Usage,
+		WriteFromIr,
 	};
 	use crate::types::responses::typed as responses;
-	use crate::{AIError, conversion, types};
+	use crate::{AIError, types};
 
 	impl ReadIntoIr<Reply> for responses::Response {
 		type Context<'a> = &'a mut Drops;
@@ -741,7 +1403,7 @@ pub mod reply {
 							);
 						}
 						parts.push(ReplyPart::ToolCall {
-							arguments: conversion::tool_arguments_to_input(&call.arguments),
+							arguments: ToolArguments(call.arguments),
 							id: call.call_id,
 							name: call.name,
 						});
@@ -800,10 +1462,230 @@ pub mod reply {
 			)))
 		}
 	}
+
+	impl WriteFromIr<Reply> for responses::Response {
+		type Context<'a> = &'a mut Drops;
+		type Error = std::convert::Infallible;
+
+		/// Writes a finished reply. The id is this gateway's own: a Responses id names a stored
+		/// response, which the provider's id is not.
+		fn from_ir(reply: Reply, dropped: Self::Context<'_>) -> Result<Self, Self::Error> {
+			let mut writer = Writer { dropped };
+			let Reply {
+				id: _,
+				model,
+				parts,
+				stop_reason,
+				usage,
+				speed,
+				service_tier,
+			} = reply;
+			let output = writer.output(parts);
+			let (status, incomplete_details, error) = writer.status(&stop_reason);
+			let usage = usage.map(|usage| writer.usage(usage));
+			if speed.is_some() || service_tier.is_some() {
+				writer.dropped.unsupported("service_tier");
+			}
+
+			let builder = types::responses::ResponseBuilder::new(item_id("resp"), model);
+			let mut response = builder.response(status, usage, error, incomplete_details);
+			response.output = output;
+			Ok(response)
+		}
+	}
+
+	struct Writer<'a> {
+		dropped: &'a mut Drops,
+	}
+
+	impl Writer<'_> {
+		/// Text and refusals between other items share one message item.
+		fn output(&mut self, parts: Vec<ReplyPart>) -> Vec<responses::OutputItem> {
+			let mut output = Vec::new();
+			let mut message = Vec::new();
+			for part in parts {
+				match part {
+					ReplyPart::Text { text, citations } => {
+						// A Responses citation needs the cited span, which the IR does not keep.
+						if !citations.is_empty() {
+							self.dropped.unsupported("citations");
+						}
+						message.push(responses::OutputMessageContent::OutputText(
+							responses::OutputTextContent {
+								annotations: Vec::new(),
+								logprobs: None,
+								text,
+							},
+						));
+					},
+					ReplyPart::Refusal(_) => self.dropped.unsupported("refusal"),
+					ReplyPart::Reasoning { text, signature } => {
+						// Only the Gemini signature carriers this gateway reads back are sent.
+						let gemini = GeminiThoughtSignature::decode(&signature).is_some();
+						if !signature.is_empty() && !gemini {
+							self.dropped.unsupported("reasoning signature");
+						}
+						if text.is_empty() && !gemini {
+							continue;
+						}
+						close_message(&mut output, &mut message);
+						output.push(responses::OutputItem::Reasoning(responses::ReasoningItem {
+							id: Some(item_id("rs")),
+							summary: Vec::new(),
+							content: (!text.is_empty()).then(|| {
+								vec![responses::ReasoningItemContent::ReasoningText(
+									responses::ReasoningTextContent { text },
+								)]
+							}),
+							encrypted_content: gemini.then_some(signature),
+							status: Some(responses::OutputStatus::Completed),
+						}));
+					},
+					ReplyPart::ToolCall {
+						id,
+						name,
+						arguments,
+					} => {
+						close_message(&mut output, &mut message);
+						output.push(responses::OutputItem::FunctionCall(
+							responses::FunctionToolCall {
+								arguments: arguments.into_text(),
+								call_id: id.clone(),
+								name,
+								caller: None,
+								id: Some(id),
+								status: Some(responses::OutputStatus::Completed),
+								namespace: None,
+								r#async: None,
+							},
+						));
+					},
+				}
+			}
+			close_message(&mut output, &mut message);
+			output
+		}
+
+		/// A filtered reply fails with an error; a cut-off one is incomplete.
+		fn status(
+			&mut self,
+			reason: &StopReason,
+		) -> (
+			responses::Status,
+			Option<responses::IncompleteDetails>,
+			Option<responses::ResponseError>,
+		) {
+			let incomplete_reason = match reason {
+				StopReason::Completed => None,
+				StopReason::StopSequence(_) => {
+					self.dropped.unsupported("stop_sequence");
+					None
+				},
+				StopReason::Length => Some("max_tokens"),
+				StopReason::ContextWindow => Some("model_context_window_exceeded"),
+				StopReason::ContentFilter => {
+					let error = responses::ResponseError {
+						code: responses::ResponseErrorCode::Other("content_filter".to_string()),
+						message: "Content filtered".to_string(),
+						misalignment: None,
+						param: None,
+						r#type: None,
+					};
+					return (responses::Status::Failed, None, Some(error));
+				},
+			};
+			match incomplete_reason {
+				None => (responses::Status::Completed, None, None),
+				Some(reason) => (
+					responses::Status::Incomplete,
+					Some(responses::IncompleteDetails {
+						reason: reason.to_string(),
+					}),
+					None,
+				),
+			}
+		}
+
+		/// Responses counts cached and reasoning tokens inside the input and output counts, as the
+		/// IR does, and has no place for audio counts.
+		fn usage(&mut self, usage: Usage) -> responses::ResponseUsage {
+			let Usage {
+				input_tokens,
+				output_tokens,
+				cache_read_tokens,
+				cache_write_tokens,
+				reasoning_tokens,
+				input_audio_tokens,
+				output_audio_tokens,
+			} = usage;
+			if input_audio_tokens.is_some() || output_audio_tokens.is_some() {
+				self.dropped.unsupported("usage audio tokens");
+			}
+			responses::ResponseUsage {
+				input_tokens: token_count(input_tokens),
+				input_tokens_details: responses::InputTokenDetails {
+					cached_tokens: token_count(cache_read_tokens.unwrap_or_default()),
+					cache_write_tokens: cache_write_tokens
+						.map(|tokens| i64::try_from(tokens).unwrap_or(i64::MAX)),
+					cache_write_tokens_details: None,
+				},
+				output_tokens: token_count(output_tokens),
+				output_tokens_details: responses::OutputTokenDetails {
+					reasoning_tokens: token_count(reasoning_tokens.unwrap_or_default()),
+				},
+				total_tokens: token_count(input_tokens.saturating_add(output_tokens)),
+			}
+		}
+	}
+
+	fn close_message(
+		output: &mut Vec<responses::OutputItem>,
+		message: &mut Vec<responses::OutputMessageContent>,
+	) {
+		if message.is_empty() {
+			return;
+		}
+		output.push(responses::OutputItem::Message(responses::OutputMessage {
+			id: item_id("msg"),
+			role: responses::AssistantRole::Assistant,
+			phase: None,
+			content: std::mem::take(message),
+			status: responses::OutputStatus::Completed,
+		}));
+	}
+
+	fn item_id(prefix: &str) -> String {
+		format!("{prefix}_{:016x}", rand::rng().random::<u64>())
+	}
+
+	/// Responses counts tokens as `u32`; a count past its range saturates.
+	fn token_count(tokens: u64) -> u32 {
+		u32::try_from(tokens).unwrap_or(u32::MAX)
+	}
 }
 
 fn unsupported<T>(reason: &'static str) -> Result<T, AIError> {
 	Err(AIError::UnsupportedConversion(strng::new(reason)))
+}
+
+/// The wire name of a unit enum value, or of an object's `type` tag.
+fn enum_name(value: &impl serde::Serialize) -> String {
+	match serde_json::to_value(value) {
+		Ok(serde_json::Value::String(name)) => name,
+		Ok(serde_json::Value::Object(mut object)) => match object.remove("type") {
+			Some(serde_json::Value::String(name)) => name,
+			other => unreachable!("tagged enum without a type: {other:?}"),
+		},
+		other => unreachable!("not a named enum value: {other:?}"),
+	}
+}
+
+impl From<responses::PromptCacheBreakpointConfig> for ir::CacheMark {
+	fn from(breakpoint: responses::PromptCacheBreakpointConfig) -> Self {
+		Self {
+			ttl: breakpoint.ttl.map(|ttl| enum_name(&ttl)),
+		}
+	}
 }
 
 impl From<ir::OutputFormat> for responses::TextResponseFormatConfiguration {
@@ -851,6 +1733,7 @@ impl From<&responses::ResponseUsage> for ir::Usage {
 				.cache_write_tokens
 				.and_then(|tokens| u64::try_from(tokens).ok())
 				.and_then(reported),
+			reasoning_tokens: reported(u64::from(usage.output_tokens_details.reasoning_tokens)),
 			input_audio_tokens: None,
 			output_audio_tokens: None,
 		}
