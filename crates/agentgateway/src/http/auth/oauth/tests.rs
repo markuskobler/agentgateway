@@ -243,6 +243,96 @@ fn missing_subject_token_is_invalid_request() {
 	));
 }
 
+#[rstest]
+#[case::header_removed_after_validation(
+	"removed",
+	OAuthGrantType::TokenExchange,
+	None,
+	true,
+	Some("intended subject and its token type is urn:ietf:params:oauth:token-type:access_token")
+)]
+#[case::jwt_bearer_header_removed_after_validation(
+	"jwt-bearer-removed",
+	OAuthGrantType::JwtBearer,
+	None,
+	true,
+	Some("intended assertion")
+)]
+#[case::header_with_other_scheme(
+	"other-scheme",
+	OAuthGrantType::TokenExchange,
+	Some("Basic abc"),
+	true,
+	None
+)]
+#[case::no_validated_jwt("unauthenticated", OAuthGrantType::TokenExchange, None, false, None)]
+#[tokio::test]
+async fn missing_subject_token_trace_explains_cause(
+	#[case] name: &str,
+	#[case] grant_type: OAuthGrantType,
+	#[case] authorization: Option<&str>,
+	#[case] validated: bool,
+	#[case] expected_hint: Option<&str>,
+) {
+	use crate::cel::Expression;
+	use crate::proxy::dtrace::{DebugTracer, track_expression};
+
+	// Scope the watcher to a unique path so concurrent tests can't consume its one-shot sender.
+	let path = format!("/missing-subject-token-{name}");
+	let mut trace_rx = track_expression(Some(
+		Expression::new_strict(format!("request.path == '{path}'")).unwrap(),
+	));
+	let mut builder = ::http::Request::builder().uri(format!("http://upstream{path}"));
+	if let Some(authorization) = authorization {
+		builder = builder.header(::http::header::AUTHORIZATION, authorization);
+	}
+	let mut req = builder.body(Body::empty()).unwrap();
+	if validated {
+		req.extensions_mut().insert(crate::http::jwt::Claims {
+			inner: serde_json::Map::new(),
+			jwt: SecretString::from("validated-jwt"),
+		});
+	}
+	let auth = OAuthTokenExchangeAuth {
+		grant_type,
+		..auth(Arc::new(SimpleBackendReference::Invalid))
+	};
+
+	let result =
+		DebugTracer::maybe_scope(req, |req| async move { auth.build_exchange_request(&req) }).await;
+	assert!(matches!(result, Err(ProxyError::InvalidRequest)));
+
+	let details = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+		while let Some(msg) = trace_rx.recv().await {
+			let msg = serde_json::to_value(&msg).unwrap();
+			if msg["message"]["kind"] == "backend_auth" {
+				return msg["message"]["result"]["details"]
+					.as_str()
+					.unwrap()
+					.to_string();
+			}
+		}
+		panic!("trace receiver closed before the backend auth result was emitted");
+	})
+	.await
+	.expect("backend auth result should be traced");
+	assert!(
+		details.contains("subject token is missing"),
+		"unexpected details: {details}"
+	);
+	assert_eq!(
+		details.contains("jwt.rawToken.unredacted()"),
+		expected_hint.is_some(),
+		"unexpected details: {details}"
+	);
+	if let Some(expected_hint) = expected_hint {
+		assert!(
+			details.contains(expected_hint),
+			"unexpected details: {details}"
+		);
+	}
+}
+
 async fn sent_form_params(mock: &MockServer) -> HashMap<String, String> {
 	let req = &mock.received_requests().await.unwrap()[0];
 	form_urlencoded::parse(&req.body).into_owned().collect()

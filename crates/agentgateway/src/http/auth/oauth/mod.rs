@@ -13,8 +13,8 @@ use crate::http::jwt::Claims;
 use crate::http::oauth::{TOKEN_TYPE_ACCESS, TOKEN_TYPE_ID, TOKEN_TYPE_ID_JAG, TOKEN_TYPE_JWT};
 use crate::http::{Request, jwt};
 use crate::mcp::auth::McpResourceChallenge;
-use crate::proxy::ProxyError;
 use crate::proxy::httpproxy::PolicyClient;
+use crate::proxy::{ProxyError, dtrace};
 use crate::serdes::schema;
 use crate::types::agent::{
 	SimpleBackendReferenceWithPolicies, SimpleBackendReferenceWithPoliciesAndPath,
@@ -168,6 +168,8 @@ fn validate_token_endpoint_path(
 	}
 	Ok(())
 }
+
+const TRACE_POLICY_KIND: &str = "backend_auth";
 
 /// Spec-defined form parameters that `additional_params` must not override.
 const RESERVED_FORM_PARAMS: &[&str] = &[
@@ -364,7 +366,7 @@ impl OAuthTokenExchangeAuth {
 		// Extract everything up front so a bad request fails before we touch it.
 		let subject_token =
 			extract_subject_token(&self.subject_token.source, req).ok_or_else(|| {
-				debug!(source=?self.subject_token.source, "oauth token exchange subject token missing");
+				self.report_missing_subject_token(req);
 				ProxyError::InvalidRequest
 			})?;
 		// The subject token need not pass through a JWT policy. Decode JWT-shaped tokens directly so
@@ -411,6 +413,39 @@ impl OAuthTokenExchangeAuth {
 			chained_extra_params,
 			cache_context: vec![],
 		})
+	}
+
+	fn report_missing_subject_token(&self, req: &Request) {
+		// Authentication policies remove the header they validated, but the validated JWT may not be the
+		// intended subject, so the hint stays conditional.
+		let reads_authorization_header = matches!(
+			&self.subject_token.source,
+			AuthorizationLocation::Header { name, .. } if name == ::http::header::AUTHORIZATION
+		);
+		if reads_authorization_header
+			&& !req.headers().contains_key(::http::header::AUTHORIZATION)
+			&& req.extensions().get::<Claims>().is_some()
+		{
+			let condition = match self.grant_type {
+				OAuthGrantType::TokenExchange => format!(
+					"the intended subject and its token type is {}",
+					self.subject_token.token_type.as_str()
+				),
+				OAuthGrantType::JwtBearer => "the intended assertion".to_string(),
+			};
+			dtrace::pol_result!(
+				dtrace::Error,
+				Apply,
+				"rejected request because the token exchange subject token is missing: no Authorization header is present, but the request carries a validated JWT. If that JWT is {condition}, set subjectToken.source.expression to jwt.rawToken.unredacted()"
+			);
+		} else {
+			dtrace::pol_result!(
+				dtrace::Error,
+				Apply,
+				"rejected request because the token exchange subject token is missing from {:?}",
+				self.subject_token.source
+			);
+		}
 	}
 
 	fn insert_exchanged_token(

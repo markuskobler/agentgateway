@@ -130,6 +130,11 @@ Edit `config.yaml` and re-`curl` (hot-reloaded):
                 expression: jwt.rawToken.unredacted()
   ```
 
+  `jwtAuth` (without `preserveToken`) and `mcpAuthentication` remove the token
+  they validated. When they validate the bearer token and that same JWT is the
+  intended exchange subject, the default `Authorization` source finds nothing,
+  so read it with `jwt.rawToken.unredacted()` as above.
+
 ## Cleanup
 
 ```bash
