@@ -143,8 +143,7 @@ pub mod from_messages {
 	) -> Result<messages::MessagesResponse, AIError> {
 		let mut dropped = ir::Drops::logged("completions reply fields not sent to messages");
 		let reply = resp.into_ir(&mut dropped)?;
-		let Ok(response) =
-			messages::MessagesResponse::from_ir(reply, (Default::default(), &mut dropped));
+		let Ok(response) = messages::MessagesResponse::from_ir(reply, &mut dropped);
 		Ok(response)
 	}
 

@@ -1242,6 +1242,15 @@ pub(crate) fn output_item_tool_call_part(item: &OutputItem) -> Option<OutputMess
 	})
 }
 
+/// The tool calls of a reply as the provider sent them, before any translation drops one.
+pub fn typed_tool_calls(resp: &typed::Response) -> Vec<OutputMessagePart> {
+	resp
+		.output
+		.iter()
+		.filter_map(output_item_tool_call_part)
+		.collect()
+}
+
 pub fn finish_reason(status: &str, incomplete_reason: Option<&str>) -> Option<Strng> {
 	match status {
 		"queued" | "in_progress" => None,

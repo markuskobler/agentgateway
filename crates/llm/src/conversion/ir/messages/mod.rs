@@ -1186,7 +1186,6 @@ pub mod reply {
 	use serde_json::Value;
 
 	use super::{token_count, write_citations};
-	use crate::conversion;
 	use crate::conversion::ir::{
 		self, Citation, Drops, ReadIntoIr, ReplyPart, StopReason, ToolArguments, Usage, WriteFromIr,
 	};
@@ -1334,27 +1333,13 @@ pub mod reply {
 		}
 	}
 
-	/// How the reply is written where its callers differ.
-	#[derive(Debug, Clone, Copy, Default)]
-	pub struct ReplyOptions {
-		/// Send every tool call, with arguments that are not an object as they parse or as a
-		/// string, instead of leaving such a call out.
-		pub keep_unparsed_tool_input: bool,
-	}
-
 	impl WriteFromIr<ir::Reply> for messages::MessagesResponse {
-		type Context<'a> = (ReplyOptions, &'a mut Drops);
+		type Context<'a> = &'a mut Drops;
 		type Error = std::convert::Infallible;
 
-		/// Leaves out tool calls whose arguments Messages cannot carry, unless the options keep them.
-		fn from_ir(
-			reply: ir::Reply,
-			(options, dropped): Self::Context<'_>,
-		) -> Result<Self, Self::Error> {
-			let mut writer = Writer {
-				dropped,
-				keep_unparsed_tool_input: options.keep_unparsed_tool_input,
-			};
+		/// Leaves out tool calls whose arguments Messages cannot carry.
+		fn from_ir(reply: ir::Reply, dropped: Self::Context<'_>) -> Result<Self, Self::Error> {
+			let mut writer = Writer { dropped };
 			let ir::Reply {
 				id,
 				model,
@@ -1415,7 +1400,6 @@ pub mod reply {
 
 	struct Writer<'a> {
 		dropped: &'a mut Drops,
-		keep_unparsed_tool_input: bool,
 	}
 
 	impl Writer<'_> {
@@ -1436,16 +1420,6 @@ pub mod reply {
 				ReplyPart::Reasoning { text, signature } => messages::ContentBlock::Thinking {
 					thinking: text,
 					signature,
-				},
-				ReplyPart::ToolCall {
-					id,
-					name,
-					arguments,
-				} if self.keep_unparsed_tool_input => messages::ContentBlock::ToolUse {
-					input: conversion::tool_arguments_to_input(&arguments.0),
-					id,
-					name,
-					cache_control: None,
 				},
 				ReplyPart::ToolCall {
 					id,

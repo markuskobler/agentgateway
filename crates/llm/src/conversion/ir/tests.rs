@@ -818,7 +818,7 @@ fn drops_completions_legacy_function_call() {
 	]));
 	let mut dropped = ir::Drops::new(true);
 	let reply = reply.into_ir(&mut dropped).expect("reads");
-	let Ok(response) = MessagesResponse::from_ir(reply, (Default::default(), &mut dropped));
+	let Ok(response) = MessagesResponse::from_ir(reply, &mut dropped);
 	let wire = serde_json::to_value(response).expect("serializes");
 	assert_eq!(wire["content"], json!([]));
 	assert_eq!(wire["stop_reason"], "end_turn");
@@ -870,7 +870,7 @@ fn reads_tool_arguments(
 	]));
 	let mut dropped = ir::Drops::new(true);
 	let reply = reply.into_ir(&mut dropped).expect("reads");
-	let Ok(response) = MessagesResponse::from_ir(reply, (Default::default(), &mut dropped));
+	let Ok(response) = MessagesResponse::from_ir(reply, &mut dropped);
 	let wire = serde_json::to_value(response).expect("serializes");
 	let dropped = dropped
 		.list
@@ -901,7 +901,7 @@ fn skips_empty_completions_text_and_refusal() {
 	]));
 	let mut dropped = ir::Drops::new(true);
 	let reply = reply.into_ir(&mut dropped).expect("reads");
-	let Ok(response) = MessagesResponse::from_ir(reply, (Default::default(), &mut dropped));
+	let Ok(response) = MessagesResponse::from_ir(reply, &mut dropped);
 	let wire = serde_json::to_value(response).expect("serializes");
 	assert_eq!(wire["content"], json!([]));
 	assert_eq!(wire["stop_reason"], "end_turn");
@@ -939,10 +939,7 @@ fn splits_cache_from_input() {
 fn responses_reply_to_messages(reply: responses::Response) -> (MessagesResponse, Vec<Dropped>) {
 	let mut dropped = ir::Drops::new(true);
 	let reply = reply.into_ir(&mut dropped).expect("reads");
-	let options = ir::messages::reply::ReplyOptions {
-		keep_unparsed_tool_input: true,
-	};
-	let Ok(response) = MessagesResponse::from_ir(reply, (options, &mut dropped));
+	let Ok(response) = MessagesResponse::from_ir(reply, &mut dropped);
 	(response, dropped.list)
 }
 

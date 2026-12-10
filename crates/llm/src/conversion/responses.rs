@@ -227,18 +227,23 @@ pub mod from_messages {
 		});
 		let id = Some(strng::new(&resp.id));
 		let finish_reasons = types::responses::typed_finish_reason(&resp).map(|r| vec![r]);
+		let tool_calls = types::responses::typed_tool_calls(&resp);
 		let mut dropped = ir::Drops::logged("responses reply fields not sent to messages");
 		let reply = resp.into_ir(&mut dropped)?;
-		let options = ir::messages::reply::ReplyOptions {
-			keep_unparsed_tool_input: true,
-		};
-		let Ok(response) = messages::MessagesResponse::from_ir(reply, (options, &mut dropped));
+		let Ok(response) = messages::MessagesResponse::from_ir(reply, &mut dropped);
+		let finish_reason = response
+			.stop_reason
+			.as_ref()
+			.and_then(crate::types::serialize_str);
 		Ok(Box::new(super::super::ProviderResponse {
 			response,
 			usage: provider_usage,
 			id,
 			finish_reasons,
-			tool_calls: ToolCallSource::ClientResponse,
+			tool_calls: ToolCallSource::Provider {
+				tool_calls,
+				finish_reason,
+			},
 		}))
 	}
 
