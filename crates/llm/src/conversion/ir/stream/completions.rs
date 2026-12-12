@@ -1,9 +1,8 @@
 use async_openai::error::WrappedError;
-use bytes::{Bytes, BytesMut};
+use bytes::{BufMut, BytesMut};
 
 use super::Event;
 use crate::conversion::ir::completions::reply::write_service_tier;
-use crate::parse::encode_sse_event;
 use crate::types::completions::typed::{
 	ChatChoiceStream, ChatCompletionMessageToolCallChunk, FunctionCallStream, FunctionType, Role,
 	StreamResponse, StreamResponseDelta as Delta,
@@ -106,7 +105,7 @@ impl Writer {
 			choice.delta.role = Some(Role::Assistant);
 		}
 		self.chunk.choices.push(choice);
-		self.output.extend_from_slice(&encode(&self.chunk));
+		write_event(&mut self.output, &self.chunk);
 		self.chunk.choices.clear();
 	}
 
@@ -118,14 +117,15 @@ impl Writer {
 		if !self.started {
 			self.early_failure = Some(error);
 		} else {
-			self.output.extend_from_slice(&encode(&error));
+			write_event(&mut self.output, &error);
 		}
 	}
 }
 
-fn encode(value: &impl serde::Serialize) -> Bytes {
-	encode_sse_event(
-		"",
-		Bytes::from(serde_json::to_vec(value).expect("Completions events contain only JSON values")),
-	)
+fn write_event(output: &mut BytesMut, value: &impl serde::Serialize) {
+	// Compact JSON escapes newlines in strings, so each event needs only one data line.
+	output.extend_from_slice(b"data: ");
+	serde_json::to_writer(output.writer(), value)
+		.expect("Completions events contain only JSON values");
+	output.extend_from_slice(b"\n\n");
 }
