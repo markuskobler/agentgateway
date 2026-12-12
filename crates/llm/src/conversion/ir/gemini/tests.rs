@@ -4,7 +4,7 @@
 use rstest::rstest;
 use serde_json::{Value, json};
 
-use super::request::Extras;
+use super::render::Extras;
 use crate::conversion::ir::{self, DropReason, Dropped, ReadIntoIr, ToolArguments, WriteFromIr};
 use crate::types::completions::typed as completions;
 use crate::types::messages::typed as messages;
@@ -313,12 +313,12 @@ fn reads_reply_parts() {
 			ir::ReplyPart::ToolCall {
 				id: "call_resp_1_0".to_string(),
 				name: "get_weather".to_string(),
-				arguments: ToolArguments(json!({"city": "Paris"}).to_string()),
+				arguments: ToolArguments::Json(json!({"city": "Paris"})),
 			},
 			ir::ReplyPart::ToolCall {
 				id: "native".to_string(),
 				name: "get_time".to_string(),
-				arguments: ToolArguments(json!({}).to_string()),
+				arguments: ToolArguments::Json(json!({})),
 			},
 		]
 	);

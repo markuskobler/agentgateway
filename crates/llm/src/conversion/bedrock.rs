@@ -28,12 +28,12 @@ pub struct BedrockRequest {
 #[derive(Debug, Clone, Default)]
 pub struct BedrockToolNameMap {
 	forward: HashMap<String, String>,
-	reverse: HashMap<String, String>,
+	reply: crate::conversion::ir::ReplyPlan,
 }
 
 impl BedrockToolNameMap {
 	pub fn is_empty(&self) -> bool {
-		self.reverse.is_empty()
+		self.reply.tool_names.is_empty()
 	}
 
 	/// Return the Bedrock-safe name for `original`, registering a reverse mapping when sanitized.
@@ -56,18 +56,14 @@ impl BedrockToolNameMap {
 		let sanitized = make_valid_bedrock_tool_name(&original, self.forward.values());
 		self.forward.insert(original.clone(), sanitized.clone());
 		if sanitized != original {
-			self.reverse.insert(sanitized.clone(), original);
+			self.reply.tool_names.insert(sanitized.clone(), original);
 		}
 		sanitized
 	}
 
 	/// Restore the client-facing tool name from a Bedrock response.
 	pub fn restore(&self, sanitized: &str) -> String {
-		self
-			.reverse
-			.get(sanitized)
-			.cloned()
-			.unwrap_or_else(|| sanitized.to_string())
+		self.reply.restore_tool_name(sanitized).to_owned()
 	}
 }
 
@@ -621,7 +617,7 @@ pub mod from_completions {
 		let mut tool_names = super::BedrockToolNameMap::default();
 		let mut converse = bedrock::ConverseRequest::from_ir(
 			request,
-			ir::bedrock::request::RequestContext {
+			ir::bedrock::render::RequestContext {
 				provider,
 				headers,
 				catalog,
@@ -645,10 +641,10 @@ pub mod from_completions {
 		let provider_usage = resp.usage.as_ref().map(super::super::ProviderUsage::from);
 		let finish_reasons = types::finish_reasons([types::serialize_str(&resp.stop_reason)]);
 		let mut dropped = ir::Drops::logged("bedrock reply fields not sent to completions");
-		let reply = resp.into_ir(ir::bedrock::reply::ReplyContext {
+		let reply = resp.into_ir(ir::bedrock::decode::ReplyContext {
 			id: format!("bedrock-{}", chrono::Utc::now().timestamp_millis()),
 			model,
-			tool_names: tool_name_map,
+			plan: tool_name_map.map(|map| &map.reply),
 			dropped: &mut dropped,
 		})?;
 		let Ok(mut openai) = completions::Response::from_ir(reply, &mut dropped);
@@ -998,7 +994,7 @@ pub mod from_messages {
 		let mut tool_names = super::BedrockToolNameMap::default();
 		let converse = bedrock::ConverseRequest::from_ir(
 			request,
-			ir::bedrock::request::RequestContext {
+			ir::bedrock::render::RequestContext {
 				provider,
 				headers,
 				catalog,
@@ -1021,14 +1017,14 @@ pub mod from_messages {
 		// The IR keeps no cache write lifetimes, so they come straight from the Bedrock usage.
 		let cache_creation = resp.usage.as_ref().and_then(helpers::cache_creation);
 		let mut dropped = ir::Drops::logged("bedrock reply fields not sent to messages");
-		let reply = resp.into_ir(ir::bedrock::reply::ReplyContext {
+		let reply = resp.into_ir(ir::bedrock::decode::ReplyContext {
 			id: helpers::generate_anthropic_message_id(),
 			model,
-			tool_names: tool_name_map,
+			plan: tool_name_map.map(|map| &map.reply),
 			dropped: &mut dropped,
 		})?;
 		// Bedrock tool input is already JSON, so it goes to the client as sent.
-		let options = ir::messages::reply::ReplyOptions {
+		let options = ir::messages::write::ReplyOptions {
 			keep_unparsed_tool_input: true,
 		};
 		let Ok(mut anthropic) = messages::MessagesResponse::from_ir(reply, (options, &mut dropped));
@@ -1547,7 +1543,7 @@ pub mod from_responses {
 		let mut tool_names = super::BedrockToolNameMap::default();
 		let mut converse = bedrock::ConverseRequest::from_ir(
 			request,
-			ir::bedrock::request::RequestContext {
+			ir::bedrock::render::RequestContext {
 				provider,
 				headers,
 				catalog,
@@ -1579,10 +1575,10 @@ pub mod from_responses {
 		let provider_usage = resp.usage.as_ref().map(super::super::ProviderUsage::from);
 		let finish_reasons = types::finish_reasons([types::serialize_str(&resp.stop_reason)]);
 		let mut dropped = ir::Drops::logged("bedrock reply fields not sent to responses");
-		let reply = resp.into_ir(ir::bedrock::reply::ReplyContext {
+		let reply = resp.into_ir(ir::bedrock::decode::ReplyContext {
 			id: format!("resp_{:016x}", rand::rng().random::<u64>()),
 			model,
-			tool_names: tool_name_map,
+			plan: tool_name_map.map(|map| &map.reply),
 			dropped: &mut dropped,
 		})?;
 		let stop_reason = reply.stop_reason.clone();
@@ -1654,7 +1650,7 @@ pub mod from_responses {
 		let stopped_early = !matches!(response.status, responses::Status::Completed);
 		for item in &mut response.output {
 			if stopped_early {
-				ir::responses::reply::mark_incomplete(item);
+				ir::responses::write::mark_incomplete(item);
 			}
 			if let responses::OutputItem::FunctionCall(call) = item {
 				call.id = Some(call.call_id.clone());
@@ -2330,7 +2326,7 @@ pub(super) mod helpers {
 		};
 		let capabilities = crate::model_catalog::anthropic_thinking_capabilities(model, catalog);
 		let adaptive = capabilities.adaptive && !capabilities.legacy;
-		if !adaptive && !ir::bedrock::request::reasons_by_effort(model) {
+		if !adaptive && !ir::bedrock::render::reasons_by_effort(model) {
 			request.reasoning.effort = None;
 		}
 	}

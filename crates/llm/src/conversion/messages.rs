@@ -807,27 +807,14 @@ pub mod from_completions {
 	}
 
 	// Same shape as OpenAI's mid-stream error, which the SDKs raise on.
-	pub(crate) fn stream_error(error: messages::MessagesError) -> async_openai::error::WrappedError {
+	fn stream_error(error: messages::MessagesError) -> async_openai::error::WrappedError {
 		async_openai::error::WrappedError {
 			error: openai_error(error),
 		}
 	}
 
 	fn openai_error(error: messages::MessagesError) -> async_openai::error::ApiError {
-		let (r#type, code) = match error.r#type.as_str() {
-			"rate_limit_error" => ("rate_limit_error", Some("rate_limit_exceeded")),
-			"overloaded_error" => ("server_error", Some("server_is_overloaded")),
-			"billing_error" => ("insufficient_quota", Some("insufficient_quota")),
-			"api_error" => ("server_error", None),
-			other => (other, None),
-		};
-		async_openai::error::ApiError {
-			message: error.message,
-			r#type: Some(r#type.to_string()),
-			param: None,
-			code: code.map(str::to_string),
-			misalignment: None,
-		}
+		ir::stream::StreamError::from(error).into()
 	}
 
 	pub fn translate_stream(
@@ -897,7 +884,7 @@ pub mod from_completions {
 						messages::Role::System => completions::Role::System,
 					});
 					model = message.model.clone();
-					service_tier = ir::completions::reply::write_service_tier(
+					service_tier = ir::completions::write::write_service_tier(
 						ir::messages::read_served_speed(message.usage.speed.as_ref()),
 						message.usage.service_tier.clone(),
 					);

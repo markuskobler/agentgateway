@@ -204,7 +204,7 @@ fn records_responses_to_completions_request_drops() {
 	types::completions::typed::Request::from_ir(
 		request,
 		(
-			ir::completions::request::RequestOptions::default(),
+			ir::completions::render::RequestOptions::default(),
 			&mut dropped,
 		),
 	)
@@ -241,7 +241,7 @@ fn records_messages_to_bedrock_request_drops() {
 	let mut tool_names = crate::conversion::bedrock::BedrockToolNameMap::default();
 	types::bedrock::ConverseRequest::from_ir(
 		request,
-		ir::bedrock::request::RequestContext {
+		ir::bedrock::render::RequestContext {
 			provider: &provider,
 			headers: None,
 			catalog: None,
@@ -905,7 +905,7 @@ fn completions_to_bedrock(request: Value) -> (Value, Vec<Dropped>) {
 	let mut tool_names = crate::conversion::bedrock::BedrockToolNameMap::default();
 	let request = types::bedrock::ConverseRequest::from_ir(
 		request,
-		ir::bedrock::request::RequestContext {
+		ir::bedrock::render::RequestContext {
 			provider: &provider,
 			headers: None,
 			catalog: None,
@@ -939,7 +939,7 @@ fn messages_to_completions(
 	let request = types::completions::typed::Request::from_ir(
 		request,
 		(
-			ir::completions::request::RequestOptions::default(),
+			ir::completions::render::RequestOptions::default(),
 			&mut dropped,
 		),
 	)?;
@@ -1037,7 +1037,7 @@ fn drops_completions_legacy_function_call() {
 	let reply = reply.into_ir(&mut dropped).expect("reads");
 	let Ok(response) = MessagesResponse::from_ir(
 		reply,
-		(ir::messages::reply::ReplyOptions::default(), &mut dropped),
+		(ir::messages::write::ReplyOptions::default(), &mut dropped),
 	);
 	let wire = serde_json::to_value(response).expect("serializes");
 	assert_eq!(wire["content"], json!([]));
@@ -1092,7 +1092,7 @@ fn reads_tool_arguments(
 	let reply = reply.into_ir(&mut dropped).expect("reads");
 	let Ok(response) = MessagesResponse::from_ir(
 		reply,
-		(ir::messages::reply::ReplyOptions::default(), &mut dropped),
+		(ir::messages::write::ReplyOptions::default(), &mut dropped),
 	);
 	let wire = serde_json::to_value(response).expect("serializes");
 	let dropped = dropped
@@ -1132,7 +1132,7 @@ fn drops_gemini_signature_with_its_tool_call() {
 	let reply = reply.into_ir(&mut dropped).expect("reads");
 	let Ok(response) = MessagesResponse::from_ir(
 		reply,
-		(ir::messages::reply::ReplyOptions::default(), &mut dropped),
+		(ir::messages::write::ReplyOptions::default(), &mut dropped),
 	);
 	let wire = serde_json::to_value(response).expect("serializes");
 	assert_eq!(wire["content"], json!([]));
@@ -1168,7 +1168,7 @@ fn returns_gemini_thought_signature_through_completions() {
 	let request = request.into_ir(&mut dropped).expect("reads");
 	let request = types::vertex_gemini::GenerateContentRequest::from_ir(
 		request,
-		(ir::gemini::request::Extras::default(), &mut dropped),
+		(ir::gemini::render::Extras::default(), &mut dropped),
 	)
 	.expect("writes");
 	let request = serde_json::to_value(request).expect("gemini request serializes");
@@ -1195,7 +1195,7 @@ fn skips_empty_completions_text_and_refusal() {
 	let reply = reply.into_ir(&mut dropped).expect("reads");
 	let Ok(response) = MessagesResponse::from_ir(
 		reply,
-		(ir::messages::reply::ReplyOptions::default(), &mut dropped),
+		(ir::messages::write::ReplyOptions::default(), &mut dropped),
 	);
 	let wire = serde_json::to_value(response).expect("serializes");
 	assert_eq!(wire["content"], json!([]));
@@ -1234,7 +1234,7 @@ fn splits_cache_from_input() {
 fn responses_reply_to_messages(reply: responses::Response) -> (MessagesResponse, Vec<Dropped>) {
 	let mut dropped = ir::Drops::new(true);
 	let reply = reply.into_ir(&mut dropped).expect("reads");
-	let options = ir::messages::reply::ReplyOptions {
+	let options = ir::messages::write::ReplyOptions {
 		keep_unparsed_tool_input: true,
 	};
 	let Ok(response) = MessagesResponse::from_ir(reply, (options, &mut dropped));
@@ -1525,4 +1525,21 @@ fn bedrock_reply_to_completions(response: &Value) -> Value {
 		crate::conversion::bedrock::from_completions::translate_response(&bytes, "model", None)
 			.expect("translates");
 	serde_json::from_slice(&reply.serialize().expect("serializes")).expect("is JSON")
+}
+
+#[test]
+fn incomplete_call_does_not_become_an_object_even_when_json_parses() {
+	let mut wire: Value = serde_json::from_str(include_str!(
+		"../../tests/response/responses/truncated_tool_call.json"
+	))
+	.unwrap();
+	wire["output"][0]["arguments"] = json!("{}");
+	let response: types::responses::typed::Response = serde_json::from_value(wire).unwrap();
+	let mut drops = ir::Drops::new(true);
+	let reply = response.into_ir(&mut drops).unwrap();
+	let Ok(messages) = MessagesResponse::from_ir(
+		reply,
+		(ir::messages::write::ReplyOptions::default(), &mut drops),
+	);
+	assert!(messages.content.is_empty());
 }
