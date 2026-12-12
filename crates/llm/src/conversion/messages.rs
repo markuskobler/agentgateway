@@ -807,7 +807,7 @@ pub mod from_completions {
 	}
 
 	// Same shape as OpenAI's mid-stream error, which the SDKs raise on.
-	fn stream_error(error: messages::MessagesError) -> async_openai::error::WrappedError {
+	pub(crate) fn stream_error(error: messages::MessagesError) -> async_openai::error::WrappedError {
 		async_openai::error::WrappedError {
 			error: openai_error(error),
 		}

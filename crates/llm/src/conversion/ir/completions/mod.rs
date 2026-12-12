@@ -1696,25 +1696,28 @@ pub mod reply {
 			reason: &StopReason,
 			parts: &[ReplyPart],
 		) -> completions::FinishReason {
-			match reason {
-				StopReason::Completed
-					if parts
-						.iter()
-						.any(|part| matches!(part, ReplyPart::ToolCall { .. })) =>
-				{
-					completions::FinishReason::ToolCalls
-				},
-				StopReason::Completed => completions::FinishReason::Stop,
-				StopReason::StopSequence(sequence) => {
-					if sequence.is_some() {
-						self.dropped.unsupported("stop_sequence");
-					}
-					completions::FinishReason::Stop
-				},
-				StopReason::ToolUse => completions::FinishReason::ToolCalls,
-				StopReason::Length | StopReason::ContextWindow => completions::FinishReason::Length,
-				StopReason::ContentFilter => completions::FinishReason::ContentFilter,
+			if matches!(reason, StopReason::Completed)
+				&& parts
+					.iter()
+					.any(|part| matches!(part, ReplyPart::ToolCall { .. }))
+			{
+				return completions::FinishReason::ToolCalls;
 			}
+			if matches!(reason, StopReason::StopSequence(Some(_))) {
+				self.dropped.unsupported("stop_sequence");
+			}
+			reason.into()
+		}
+	}
+}
+
+impl From<&ir::StopReason> for completions::FinishReason {
+	fn from(reason: &ir::StopReason) -> Self {
+		match reason {
+			ir::StopReason::Completed | ir::StopReason::StopSequence(_) => Self::Stop,
+			ir::StopReason::ToolUse => Self::ToolCalls,
+			ir::StopReason::Length | ir::StopReason::ContextWindow => Self::Length,
+			ir::StopReason::ContentFilter => Self::ContentFilter,
 		}
 	}
 }

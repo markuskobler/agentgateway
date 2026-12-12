@@ -1,7 +1,7 @@
 //! Owned request and reply models for typed-first translation.
 //!
 //! A reader decides what each wire part means; a writer decides how to encode it. Both record
-//! what they leave out in one [`Drops`]. Streamed replies do not use these models yet.
+//! what they leave out in one [`Drops`]. Streaming replies use owned events in [`stream`].
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -14,6 +14,8 @@ pub mod completions;
 pub mod gemini;
 pub mod messages;
 pub mod responses;
+#[cfg_attr(not(test), allow(dead_code))]
+pub mod stream;
 
 /// Reads a wire value into an IR request or reply using the source format's context.
 pub trait ReadIntoIr<Ir>: Sized {
