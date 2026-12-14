@@ -430,11 +430,13 @@ impl ServerTLSConfig {
 		}
 	}
 
-	/// config_for returns the appropriate config for the requested ALPN
+	/// config_for returns the appropriate config for the requested ALPN and the key exchange groups
+	/// the client listed in its ClientHello.
 	/// If none is return, it means the certificates were invalid.
 	pub async fn config_for(
 		&self,
 		tls: Option<&frontend::TLS>,
+		client_groups: &[rustls::NamedGroup],
 		ca: Option<&Arc<CaClient>>,
 		spiffe: Option<&Arc<SpiffeClient>>,
 	) -> anyhow::Result<Arc<ServerConfig>> {
@@ -473,14 +475,25 @@ impl ServerTLSConfig {
 			},
 		};
 
+		let uses_default_groups = inputs.default_key_exchange_groups.is_empty()
+			&& tls
+				.and_then(|t| t.key_exchange_groups.as_deref())
+				.is_none_or(|groups| groups.is_empty());
+		let client_key_exchange_groups = if uses_default_groups {
+			tls::default_key_exchange_groups_for_client(client_groups)
+		} else {
+			None
+		};
+
 		// Fast path: no overrides
-		if tls.is_none_or(|t| t.is_fast_path())
+		if client_key_exchange_groups.is_none()
+			&& tls.is_none_or(|t| t.is_fast_path())
 			&& let Some(c) = self.base_config.clone()
 		{
 			return Ok(c);
 		}
 
-		let key = match tls {
+		let mut key = match tls {
 			Some(tls) => tls.server_tls_profile_key(&inputs),
 			None => ServerTlsProfileKey {
 				alpns: inputs.default_alpns.clone(),
@@ -490,6 +503,9 @@ impl ServerTLSConfig {
 				key_exchange_groups: inputs.default_key_exchange_groups.clone(),
 			},
 		};
+		if let Some(groups) = client_key_exchange_groups {
+			key.key_exchange_groups = groups;
+		}
 
 		{
 			let reader = self.per_profile_config.read().unwrap();
@@ -761,13 +777,14 @@ impl ListenerProtocol {
 	pub async fn tls(
 		&self,
 		tls: Option<&frontend::TLS>,
+		client_groups: &[rustls::NamedGroup],
 		ca: Option<&Arc<CaClient>>,
 		spiffe: Option<&Arc<SpiffeClient>>,
 	) -> Option<anyhow::Result<Arc<rustls::ServerConfig>>> {
 		match self {
-			ListenerProtocol::HTTPS(t) => Some(t.config_for(tls, ca, spiffe).await),
+			ListenerProtocol::HTTPS(t) => Some(t.config_for(tls, client_groups, ca, spiffe).await),
 			ListenerProtocol::TLS(t) => match t.as_ref() {
-				Some(t) => Some(t.config_for(tls, ca, spiffe).await),
+				Some(t) => Some(t.config_for(tls, client_groups, ca, spiffe).await),
 				None => None,
 			},
 			_ => None,
@@ -3689,6 +3706,7 @@ pub mod defaults {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::transport::tls::KeyExchangeGroup;
 
 	#[test]
 	fn spiffe_listener_normalizes_trust_domains_at_config_load() {
@@ -3711,6 +3729,88 @@ mod tests {
 				TrustDomain::new("a_example").unwrap(),
 				TrustDomain::new("z.example").unwrap(),
 			]
+		);
+	}
+
+	// The client lists P-256 then P-384 and sends a key share for P-256 only. rustls ranks P-384
+	// above P-256, so a listener on the default groups follows the client's first choice to avoid a
+	// HelloRetryRequest, while an explicit listener order is left to rustls.
+	#[rstest::rstest]
+	#[case::default_groups(None, rustls::NamedGroup::secp256r1, rustls::HandshakeKind::Full)]
+	#[case::explicit_groups(
+		Some(vec![KeyExchangeGroup::P384, KeyExchangeGroup::P256]),
+		rustls::NamedGroup::secp384r1,
+		rustls::HandshakeKind::FullWithHelloRetryRequest,
+	)]
+	#[tokio::test]
+	async fn listener_key_exchange_for_classical_client(
+		#[case] listener_groups: Option<Vec<KeyExchangeGroup>>,
+		#[case] expected_group: rustls::NamedGroup,
+		#[case] expected_kind: rustls::HandshakeKind,
+	) {
+		let key = rcgen::KeyPair::generate().expect("generate test key");
+		let cert = rcgen::CertificateParams::new(vec!["example.com".to_string()])
+			.expect("valid test name")
+			.self_signed(&key)
+			.expect("generate test certificate");
+		let listener = ServerTLSConfig::from_pem_with_profile(
+			cert.pem().into_bytes(),
+			key.serialize_pem().into_bytes(),
+			None,
+			vec![],
+			None,
+			None,
+			None,
+			listener_groups,
+			false,
+		)
+		.expect("build listener TLS config");
+
+		let client_provider =
+			tls::provider_with_options_validated(&[], &[KeyExchangeGroup::P256, KeyExchangeGroup::P384])
+				.expect("P-256 and P-384 are supported by every backend");
+		let client_config = rustls::ClientConfig::builder_with_provider(client_provider)
+			.with_safe_default_protocol_versions()
+			.expect("default versions")
+			.dangerous()
+			.with_custom_certificate_verifier(Arc::new(tls::insecure::NoVerifier))
+			.with_no_client_auth();
+		let connector = tokio_rustls::TlsConnector::from(Arc::new(client_config));
+
+		let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+		let client = tokio::spawn(async move {
+			connector
+				.connect(
+					rustls::pki_types::ServerName::try_from("example.com").unwrap(),
+					client_io,
+				)
+				.await
+				.expect("client handshake")
+		});
+		let start =
+			tokio_rustls::LazyConfigAcceptor::new(rustls::server::Acceptor::default(), server_io)
+				.await
+				.expect("read ClientHello");
+		let client_groups = start
+			.client_hello()
+			.named_groups()
+			.unwrap_or_default()
+			.to_vec();
+		let server_config = listener
+			.config_for(None, &client_groups, None, None)
+			.await
+			.expect("listener config");
+		let server = start
+			.into_stream(server_config)
+			.await
+			.expect("server handshake");
+		client.await.unwrap();
+
+		let (_, conn) = server.get_ref();
+		assert_eq!(conn.handshake_kind(), Some(expected_kind));
+		assert_eq!(
+			conn.negotiated_key_exchange_group().unwrap().name(),
+			expected_group
 		);
 	}
 
@@ -3822,7 +3922,7 @@ mod tests {
 		.expect("build dynamic CA TLS config");
 
 		let base = tls_config
-			.config_for(None, None, None)
+			.config_for(None, &[], None, None)
 			.await
 			.expect("base config");
 		assert_eq!(base.alpn_protocols, vec![b"h2".to_vec()]);
@@ -3832,7 +3932,7 @@ mod tests {
 			..Default::default()
 		};
 		let profiled = tls_config
-			.config_for(Some(&frontend_tls), None, None)
+			.config_for(Some(&frontend_tls), &[], None, None)
 			.await
 			.expect("profiled config");
 
@@ -3870,8 +3970,6 @@ mod tests {
 	#[cfg(feature = "fips")]
 	#[test]
 	fn fips_config_dynamic_ca_tls_rejects_non_approved_key_exchange_group() {
-		use crate::transport::tls::KeyExchangeGroup;
-
 		let (cert, key) = fips_test_certificate();
 		let result = ServerTLSConfig::dynamic_ca_with_profile(
 			cert,

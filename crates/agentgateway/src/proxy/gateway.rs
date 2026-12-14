@@ -1322,7 +1322,12 @@ impl Gateway {
 			}
 			match best
 				.protocol
-				.tls(tls_pol, inp.ca.as_ref(), inp.spiffe.as_ref())
+				.tls(
+					tls_pol,
+					ch.named_groups().unwrap_or_default(),
+					inp.ca.as_ref(),
+					inp.spiffe.as_ref(),
+				)
 				.await
 			{
 				Some(Err(e)) => {

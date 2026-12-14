@@ -7552,7 +7552,7 @@ MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgltxBTVDLg7C6vE1T
 			server_tls_config_from_proto(&tls, &mut diags, crate::DynamicCaCertCacheConfig::default());
 
 		let err = cfg
-			.config_for(None, None, None)
+			.config_for(None, &[], None, None)
 			.await
 			.expect_err("SPIFFE config_for should require a SpiffeClient");
 		assert!(

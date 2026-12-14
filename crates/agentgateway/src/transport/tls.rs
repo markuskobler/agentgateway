@@ -274,6 +274,61 @@ impl KeyExchangeGroup {
 			},
 		})
 	}
+
+	fn from_named_group(group: rustls::NamedGroup) -> Option<Self> {
+		Some(match group {
+			rustls::NamedGroup::X25519 => KeyExchangeGroup::X25519,
+			rustls::NamedGroup::secp256r1 => KeyExchangeGroup::P256,
+			rustls::NamedGroup::secp384r1 => KeyExchangeGroup::P384,
+			rustls::NamedGroup::X25519MLKEM768 => KeyExchangeGroup::X25519_MLKEM768,
+			rustls::NamedGroup::MLKEM1024 => KeyExchangeGroup::MLKEM1024,
+			_ => return None,
+		})
+	}
+}
+
+/// Returns the default key exchange groups without P-384 when a listener on the defaults should
+/// offer those to a client that lists `client_groups`, or `None` to keep the defaults.
+///
+/// rustls ranks P-384 above X25519 and P-256 regardless of the client's order, and sends a
+/// HelloRetryRequest when the client has no key share for it. Clients without post-quantum support
+/// usually list X25519 or P-256 first and send a key share for only that group, so leaving out
+/// P-384 lets rustls follow the client's first choice and finish without the extra round trip.
+///
+/// The ClientHello's group list doesn't say which key shares were sent. A client that sends a key
+/// share for a later group, such as a rustls client remembering that this server picked P-384
+/// before, gets a HelloRetryRequest here instead. rustls clients then remember the new choice.
+/// TLS 1.2 clients have no HelloRetryRequest to save; they get their first choice, as from
+/// rustls 0.23.48.
+pub fn default_key_exchange_groups_for_client(
+	client_groups: &[rustls::NamedGroup],
+) -> Option<Vec<KeyExchangeGroup>> {
+	let mut shared = client_groups.iter().copied().filter(|group| {
+		DEFAULT_KEY_EXCHANGE_GROUPS
+			.iter()
+			.any(|default| default.name() == *group)
+	});
+	if !matches!(
+		shared.next()?,
+		rustls::NamedGroup::X25519 | rustls::NamedGroup::secp256r1
+	) {
+		return None;
+	}
+	let mut lists_p384 = false;
+	for group in shared {
+		if group.post_quantum_secure() {
+			return None;
+		}
+		lists_p384 |= group == rustls::NamedGroup::secp384r1;
+	}
+	lists_p384.then(|| {
+		DEFAULT_KEY_EXCHANGE_GROUPS
+			.iter()
+			.map(|group| group.name())
+			.filter(|name| *name != rustls::NamedGroup::secp384r1)
+			.map(|name| KeyExchangeGroup::from_named_group(name).expect("default groups have a name"))
+			.collect()
+	})
 }
 
 /// Returns a shared rustls `KeyLog`. On release builds this always returns
@@ -1499,5 +1554,66 @@ mod handshake_info_tests {
 				serde_json::from_value(serde_json::Value::String(name.to_string())).unwrap();
 			assert_eq!(parsed, policy, "{name}");
 		}
+	}
+}
+
+#[cfg(test)]
+mod default_key_exchange_groups_for_client_tests {
+	use rstest::rstest;
+	use rustls::NamedGroup;
+
+	use super::*;
+
+	fn defaults_without_p384() -> Vec<NamedGroup> {
+		DEFAULT_KEY_EXCHANGE_GROUPS
+			.iter()
+			.map(|group| group.name())
+			.filter(|name| *name != NamedGroup::secp384r1)
+			.collect()
+	}
+
+	fn names(groups: Vec<KeyExchangeGroup>) -> Vec<NamedGroup> {
+		groups
+			.iter()
+			.map(|group| group.supported_kx_group().unwrap().name())
+			.collect()
+	}
+
+	#[rstest]
+	#[case::p256_first(&[NamedGroup::secp256r1, NamedGroup::secp384r1])]
+	#[case::unknown_groups_are_skipped(&[NamedGroup::secp521r1, NamedGroup::secp256r1, NamedGroup::secp384r1])]
+	fn drops_p384(#[case] client: &[NamedGroup]) {
+		let groups = default_key_exchange_groups_for_client(client).expect("P-384 dropped");
+		assert_eq!(names(groups), defaults_without_p384());
+	}
+
+	#[rstest]
+	#[case::client_prefers_p384(&[NamedGroup::secp384r1, NamedGroup::secp256r1])]
+	#[case::client_without_p384(&[NamedGroup::secp256r1])]
+	#[case::no_shared_group(&[NamedGroup::secp521r1])]
+	#[case::empty(&[])]
+	fn keeps_defaults(#[case] client: &[NamedGroup]) {
+		assert_eq!(default_key_exchange_groups_for_client(client), None);
+	}
+
+	#[cfg(not(feature = "fips"))]
+	#[test]
+	fn drops_p384_for_x25519_first() {
+		let groups = default_key_exchange_groups_for_client(&[
+			NamedGroup::X25519,
+			NamedGroup::secp256r1,
+			NamedGroup::secp384r1,
+		])
+		.expect("P-384 dropped");
+		assert_eq!(names(groups), defaults_without_p384());
+	}
+
+	// A post-quantum client gets the hybrid from rustls's own ranking.
+	#[cfg(feature = "crypto-aws-lc")]
+	#[rstest]
+	#[case::listed_first(&[NamedGroup::X25519MLKEM768, NamedGroup::secp256r1, NamedGroup::secp384r1])]
+	#[case::listed_late(&[NamedGroup::secp256r1, NamedGroup::secp384r1, NamedGroup::X25519MLKEM768])]
+	fn keeps_defaults_for_post_quantum_client(#[case] client: &[NamedGroup]) {
+		assert_eq!(default_key_exchange_groups_for_client(client), None);
 	}
 }
