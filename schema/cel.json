@@ -1249,6 +1249,11 @@
                 "null"
               ]
             },
+            "helloRetryRequest": {
+              "description": "Whether the server sent a HelloRetryRequest because the client had no key share for the group\nit chose. This costs the client an extra round trip.",
+              "type": "boolean",
+              "default": false
+            },
             "offeredCipherSuites": {
               "description": "The cipher suites the client offered, in the client's order of preference, without GREASE\nvalues, and at most the first 64. A client that offers TLS 1.3 lists at least one TLS 1.3\nsuite, one whose name starts with `TLS13_`.",
               "type": "array",

@@ -3808,6 +3808,12 @@ mod tests {
 
 		let (_, conn) = server.get_ref();
 		assert_eq!(conn.handshake_kind(), Some(expected_kind));
+		let mut info = tls::TlsHandshakeInfo::default();
+		info.set_negotiated(conn);
+		assert_eq!(
+			info.hello_retry_request,
+			expected_kind == rustls::HandshakeKind::FullWithHelloRetryRequest
+		);
 		assert_eq!(
 			conn.negotiated_key_exchange_group().unwrap().name(),
 			expected_group

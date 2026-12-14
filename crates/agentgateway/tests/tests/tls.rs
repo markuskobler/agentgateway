@@ -634,6 +634,7 @@ async fn tls_termination_exposes_handshake_to_cel() {
 				r#" && source.tls.cipherSuite in ["TLS13_AES_128_GCM_SHA256", "TLS13_AES_256_GCM_SHA384", "TLS13_CHACHA20_POLY1305_SHA256"]"#,
 				r#" && source.tls.cipherSuite in source.tls.offeredCipherSuites"#,
 				r#" && source.tls.keyExchangeGroup in source.tls.offeredKeyExchangeGroups"#,
+				r#" && !source.tls.helloRetryRequest"#,
 				r#" && source.tls.offeredCipherSuites.all(c, !c.startsWith("0x"))"#,
 			)],
 		},

@@ -1222,6 +1222,10 @@ pub struct TlsHandshakeInfo {
 	/// handshake ran no key exchange, as when a TLS 1.2 session is resumed.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub key_exchange_group: Option<Strng>,
+	/// Whether the server sent a HelloRetryRequest because the client had no key share for the group
+	/// it chose. This costs the client an extra round trip.
+	#[serde(default)]
+	pub hello_retry_request: bool,
 	/// The cipher suites the client offered, in the client's order of preference, without GREASE
 	/// values, and at most the first 64. A client that offers TLS 1.3 lists at least one TLS 1.3
 	/// suite, one whose name starts with `TLS13_`.
@@ -1275,6 +1279,8 @@ impl TlsHandshakeInfo {
 		self.key_exchange_group = conn
 			.negotiated_key_exchange_group()
 			.map(|g| group_name(g.name()));
+		self.hello_retry_request =
+			conn.handshake_kind() == Some(rustls::HandshakeKind::FullWithHelloRetryRequest);
 	}
 
 	/// A short description of the offer, for the log line of a failed handshake.

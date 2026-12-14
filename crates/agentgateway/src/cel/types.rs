@@ -2590,6 +2590,7 @@ pub fn full_example_executor() -> ExecutorSerde {
 				version: Some("1.3".into()),
 				cipher_suite: Some("TLS13_AES_256_GCM_SHA384".into()),
 				key_exchange_group: Some("X25519_MLKEM768".into()),
+				hello_retry_request: false,
 				offered_cipher_suites: vec![
 					"TLS13_AES_128_GCM_SHA256".into(),
 					"TLS13_AES_256_GCM_SHA384".into(),
