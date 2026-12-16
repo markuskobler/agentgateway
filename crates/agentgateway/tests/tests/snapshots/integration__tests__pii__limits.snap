@@ -1,0 +1,153 @@
+---
+source: crates/agentgateway/tests/tests/pii.rs
+expression: records
+---
+- name: empty_input
+  input: ""
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+    - builtin: email
+  mask: NoMatch
+  rejects: false
+  audits: false
+- name: long_digit_run
+  input: "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+  mask: NoMatch
+  rejects: false
+  audits: false
+- name: ssn_after_zero_run
+  input: 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 536-90-4413
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+  mask:
+    Masked: 0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 <SSN>
+  rejects: true
+  audits: true
+- name: phone_after_long_run
+  input: 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 415 555 2671
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+  mask:
+    Masked: 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 <PHONE_NUMBER>
+  rejects: true
+  audits: true
+- name: card_after_long_run
+  input: 99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999 4111 1111 1111 1111
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+  mask:
+    Masked: 99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999 <CREDIT_CARD>
+  rejects: true
+  audits: true
+- name: repeated_hyphens
+  input: "------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------"
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+  mask: NoMatch
+  rejects: false
+  audits: false
+- name: doubled_card_separators
+  input: 4111--1111--1111--1111
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+  mask: NoMatch
+  rejects: false
+  audits: false
+- name: wide_phone_spacing
+  input: +1   (415)   555   -   2671
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER>"
+  rejects: true
+  audits: true
+- name: phone_within_32_bytes
+  input: +1 (415) 555 - 2671
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER>"
+  rejects: true
+  audits: true
+- name: seven_word_phone
+  input: +1 4 1 5 5 5 5 2 6 7 1
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+  mask: NoMatch
+  rejects: false
+  audits: false
+- name: sixteen_digit_phone_run
+  input: +1 415 555 2671 0000
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+  mask:
+    Masked: +1 <PHONE_NUMBER>
+  rejects: true
+  audits: true
+- name: utf8_after_phone
+  input: 4155552671é
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER>é"
+  rejects: true
+  audits: true
+- name: utf8_before_ssn
+  input: ñ536-90-4413
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+  mask:
+    Masked: ñ<PHONE_NUMBER>
+  rejects: true
+  audits: true
+- name: arabic_indic_digits
+  input: ٥٣٦-٩٠-٤٤١٣
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+    - builtin: creditCard
+    - builtin: phoneNumber
+  mask: NoMatch
+  rejects: false
+  audits: false

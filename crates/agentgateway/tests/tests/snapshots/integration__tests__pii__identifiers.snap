@@ -1,0 +1,329 @@
+---
+source: crates/agentgateway/tests/tests/pii.rs
+assertion_line: 457
+expression: records
+---
+- name: ssn_dashed
+  input: SSN 536-90-4413.
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: SSN <SSN>.
+  rejects: true
+  audits: true
+- name: ssn_spaced
+  input: SSN 536 90 4413
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: SSN <SSN>
+  rejects: true
+  audits: true
+- name: ssn_dotted
+  input: SSN 536.90.4413
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: SSN <SSN>
+  rejects: true
+  audits: true
+- name: ssn_compact
+  input: SSN 536904413
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: SSN <SSN>
+  rejects: true
+  audits: true
+- name: ssn_area_000
+  input: 000-12-3456
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: "<SSN>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: ssn_area_666
+  input: 666-12-3456
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: "<SSN>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: ssn_area_9xx
+  input: 912-34-5678
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: "<SSN>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: ssn_group_00
+  input: 123-00-4567
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: "<SSN>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: ssn_serial_0000
+  input: 123-45-0000
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: "<SSN>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: ssn_invalid_then_valid
+  input: 000-12-3456 536-90-4413
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: "<SSN> <SSN>"
+  rejects: true
+  audits: true
+  gap:
+    mask:
+      Masked: 000-12-3456 <SSN>
+- name: ssn_mixed_separators
+  input: 536-90.4413 and 536 90-4413
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: "<SSN> and <SSN>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: ssn_five_then_four
+  input: 12345-6789
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: "<SSN>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: ssn_three_then_six
+  input: 123-456789
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: "<SSN>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: ssn_bond_and_year
+  input: Bond 101.25 2028
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: Bond <SSN>
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: ssn_decimal_before
+  input: x 1.536904413
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: x 1.<SSN>
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: ssn_decimal_after
+  input: 536904413.5 and 536-90-4413.5
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: "<SSN>.5 and <SSN>.5"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: ssn_glued_digit
+  input: "5369044130"
+  rules:
+    - builtin: ssn
+  mask: NoMatch
+  rejects: false
+  audits: false
+- name: ssn_comma_neighbor
+  input: "1001,536904413"
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: "1001,<SSN>"
+  rejects: true
+  audits: true
+- name: sin_spaced
+  input: My SIN is 046 454 286.
+  rules:
+    - builtin: caSin
+  mask:
+    Masked: My SIN is <CA_SIN>.
+  rejects: true
+  audits: true
+- name: sin_dashed
+  input: 046-454-286
+  rules:
+    - builtin: caSin
+  mask:
+    Masked: "<CA_SIN>"
+  rejects: true
+  audits: true
+- name: sin_compact
+  input: "046454286"
+  rules:
+    - builtin: caSin
+  mask:
+    Masked: "<CA_SIN>"
+  rejects: true
+  audits: true
+- name: sin_bad_checksum
+  input: 046 454 287
+  rules:
+    - builtin: caSin
+  mask:
+    Masked: "<CA_SIN>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: sin_8_series
+  input: 846454288 and 846 454 288
+  rules:
+    - builtin: caSin
+  mask:
+    Masked: "<CA_SIN> and <CA_SIN>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: sin_all_zero
+  input: 000 000 000
+  rules:
+    - builtin: caSin
+  mask:
+    Masked: "<CA_SIN>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: sin_mixed_separators
+  input: 046-454 286 and 046 454-286
+  rules:
+    - builtin: caSin
+  mask:
+    Masked: "<CA_SIN> and <CA_SIN>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: sin_decimal
+  input: The coefficient is -0.000088782.
+  rules:
+    - builtin: caSin
+  mask:
+    Masked: The coefficient is -0.<CA_SIN>.
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: sin_luhn_valid_decimal
+  input: value 1.046454286
+  rules:
+    - builtin: caSin
+  mask:
+    Masked: value 1.<CA_SIN>
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: sin_after_group
+  input: ref 123 046 454 286
+  rules:
+    - builtin: caSin
+  mask:
+    Masked: ref <CA_SIN> 286
+  rejects: true
+  audits: true
+  gap:
+    mask:
+      Masked: ref 123 <CA_SIN>
+- name: both_sin_first
+  input: id 046454286 ok
+  rules:
+    - builtin: caSin
+    - builtin: ssn
+  mask:
+    Masked: id <CA_SIN> ok
+  rejects: true
+  audits: true
+- name: both_ssn_first
+  input: id 046454286 ok
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+  mask:
+    Masked: id <SSN> ok
+  rejects: true
+  audits: true
+- name: both_distinct_values
+  input: "ssn 536-90-4413, sin 046-454-286"
+  rules:
+    - builtin: ssn
+    - builtin: caSin
+  mask:
+    Masked: "ssn <SSN>, sin <CA_SIN>"
+  rejects: true
+  audits: true

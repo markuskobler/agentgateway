@@ -13,6 +13,7 @@ mod hbone;
 mod identity_chaining;
 mod llm;
 mod llm_providers;
+mod pii;
 mod policy;
 mod smoke;
 mod substrate;

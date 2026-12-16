@@ -1,0 +1,189 @@
+---
+source: crates/agentgateway/tests/tests/pii.rs
+expression: records
+---
+- name: phone_in_email
+  input: mail john.4155552671@example.com now
+  rules:
+    - builtin: phoneNumber
+    - builtin: email
+  mask:
+    Masked: mail john.<PHONE_NUMBER>@example.com now
+  rejects: true
+  audits: true
+  gap:
+    mask:
+      Masked: mail <EMAIL_ADDRESS> now
+- name: markdown
+  input: "**Call** `415-555-2671` or [mail](mailto:a@example.com)."
+  rules:
+    - builtin: phoneNumber
+    - builtin: email
+  mask:
+    Masked: "**Call** `<PHONE_NUMBER>` or [mail](mailto:<EMAIL_ADDRESS>)."
+  rejects: true
+  audits: true
+- name: json
+  input: "{\"phone\":\"415-555-2671\",\"ssn\":\"536-90-4413\",\"email\":\"a@example.com\"}"
+  rules:
+    - builtin: phoneNumber
+    - builtin: ssn
+    - builtin: email
+  mask:
+    Masked: "{\"phone\":\"<PHONE_NUMBER>\",\"ssn\":\"<PHONE_NUMBER>\",\"email\":\"<EMAIL_ADDRESS>\"}"
+  rejects: true
+  audits: true
+- name: unicode_letters_around_phone
+  input: 电话4155552671号
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: 电话<PHONE_NUMBER>号
+  rejects: true
+  audits: true
+- name: unicode_letters_around_ssn
+  input: é536-90-4413é
+  rules:
+    - builtin: ssn
+  mask: NoMatch
+  rejects: false
+  audits: false
+- name: unicode_email
+  input: mail jöhn.4155552671@example.com ñow
+  rules:
+    - builtin: phoneNumber
+    - builtin: email
+  mask:
+    Masked: mail jöhn.<PHONE_NUMBER>@example.com ñow
+  rejects: true
+  audits: true
+  gap:
+    mask:
+      Masked: mail jö<EMAIL_ADDRESS> ñow
+- name: fullwidth_digits
+  input: ４１５-５５５-２６７１ ５３６-９０-４４１３
+  rules:
+    - builtin: phoneNumber
+    - builtin: ssn
+  mask: NoMatch
+  rejects: false
+  audits: false
+- name: custom_regex_inside_card
+  input: card 4111-1111-1111-1111 ok
+  rules:
+    - pattern: "\\d{4}"
+    - builtin: creditCard
+  mask:
+    Masked: card <masked>-<masked>-<masked>-<masked> ok
+  rejects: true
+  audits: true
+  gap:
+    mask:
+      Masked: card <CREDIT_CARD> ok
+- name: custom_regex_beside_card
+  input: "Card number: 4111-1111-1111-1111 or id:12-34"
+  rules:
+    - builtin: creditCard
+    - pattern: "\\d{2}"
+  mask:
+    Masked: "Card number: <CREDIT_CARD> or id:<masked>-<masked>"
+  rejects: true
+  audits: true
+- name: custom_regex_partial_overlap
+  input: mail john@example.com/secret now
+  rules:
+    - pattern: "example\\.com/secret"
+    - builtin: email
+  mask:
+    Masked: mail john@<masked> now
+  rejects: true
+  audits: true
+  gap:
+    mask:
+      Masked: mail <masked> now
+- name: zero_width_regex_no_text
+  input: bbb
+  rules:
+    - pattern: a*
+  mask: NoMatch
+  rejects: true
+  audits: true
+  gap:
+    rejects: false
+    audits: false
+- name: zero_width_regex_with_text
+  input: baab
+  rules:
+    - pattern: a*
+  mask:
+    Masked: b<masked>b
+  rejects: true
+  audits: true
+- name: word_boundary_regex
+  input: two words
+  rules:
+    - pattern: "\\b"
+  mask: NoMatch
+  rejects: true
+  audits: true
+  gap:
+    rejects: false
+    audits: false
+- name: placeholder_like_text
+  input: "<SSN> is 536-90-4413"
+  rules:
+    - builtin: ssn
+  mask:
+    Masked: "<SSN> is <SSN>"
+  rejects: true
+  audits: true
+- name: regex_matching_its_placeholder
+  input: x <masked> y
+  rules:
+    - pattern: "<masked>"
+  mask:
+    Masked: x <masked> y
+  rejects: true
+  audits: true
+- name: later_regex_does_not_see_placeholder
+  input: mail john@example.com now
+  rules:
+    - builtin: email
+    - pattern: ADDRESS
+  mask:
+    Masked: mail <EMAIL_<masked>> now
+  rejects: true
+  audits: true
+  gap:
+    mask:
+      Masked: mail <EMAIL_ADDRESS> now
+- name: repeated_rule
+  input: 536-90-4413
+  rules:
+    - builtin: ssn
+    - builtin: ssn
+  mask:
+    Masked: "<SSN>"
+  rejects: true
+  audits: true
+- name: chained_regex_overlaps
+  input: é abcdefgh é
+  rules:
+    - pattern: abc
+    - pattern: cdef
+    - pattern: fgh
+  mask:
+    Masked: é <masked>de<masked> é
+  rejects: true
+  audits: true
+  gap:
+    mask:
+      Masked: é <masked> é
+- name: adjacent_regex_matches
+  input: "id:1234"
+  rules:
+    - pattern: "\\d{2}"
+  mask:
+    Masked: "id:<masked><masked>"
+  rejects: true
+  audits: true

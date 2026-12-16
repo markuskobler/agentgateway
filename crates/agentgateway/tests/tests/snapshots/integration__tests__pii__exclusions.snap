@@ -1,0 +1,203 @@
+---
+source: crates/agentgateway/tests/tests/pii.rs
+expression: records
+---
+- name: date_year_first
+  input: Report due on 2028-05-05.
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: Report due on <PHONE_NUMBER>.
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: date_year_first_dotted
+  input: 2028.05.05
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: date_year_last_day_first
+  input: 15-11-2028
+  rules:
+    - builtin: phoneNumber
+  mask: NoMatch
+  rejects: false
+  audits: false
+- name: date_year_last_month_first
+  input: 11-15-2028
+  rules:
+    - builtin: phoneNumber
+  mask: NoMatch
+  rejects: false
+  audits: false
+- name: date_year_last_dotted
+  input: 05.11.2028
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: date_in_filename
+  input: backup-2028-05-05-full.tar
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: backup-<PHONE_NUMBER>-full.tar
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: date_with_time
+  input: "2028-05-05T10:30:00Z"
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER>T10:30:00Z"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: date_beside_phone
+  input: 2028-05-05 415 555 2671
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER> <PHONE_NUMBER>"
+  rejects: true
+  audits: true
+  gap:
+    mask:
+      Masked: 2028-05-05 <PHONE_NUMBER>
+- name: improbable_month
+  input: 2028-13-05
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER>"
+  rejects: true
+  audits: true
+- name: improbable_day_and_month
+  input: 31-31-2028
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER>"
+  rejects: true
+  audits: true
+- name: not_a_century
+  input: 0211-12-12
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER>"
+  rejects: true
+  audits: true
+- name: coordinates
+  input: 40.7128 -74.0060
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: coordinates_in_parens
+  input: "(40.7128, -74.0060)"
+  rules:
+    - builtin: phoneNumber
+  mask: NoMatch
+  rejects: false
+  audits: false
+- name: decimal_sequence
+  input: 1.5 2.5 3.5 4.5 5.5
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: decimal_long_fraction
+  input: "3.4155552671"
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: leading_zero_dotted
+  input: "089.1234567"
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER>"
+  rejects: true
+  audits: true
+- name: leading_dot
+  input: ".4155552671"
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: ".<PHONE_NUMBER>"
+  rejects: true
+  audits: true
+- name: mistyped_card_phone_only
+  input: ref 4111 1111 1111 1112
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: ref <PHONE_NUMBER> 1112
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: mistyped_amex_phone_only
+  input: 3782-822463-10005
+  rules:
+    - builtin: phoneNumber
+  mask: NoMatch
+  rejects: false
+  audits: false
+- name: two_card_layouts
+  input: 5555 5555 5555 4440 3782 822463 10005
+  rules:
+    - builtin: phoneNumber
+  mask:
+    Masked: "<PHONE_NUMBER> <PHONE_NUMBER> <PHONE_NUMBER>"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false

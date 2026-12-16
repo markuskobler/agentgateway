@@ -1,0 +1,134 @@
+---
+source: crates/agentgateway/tests/tests/pii.rs
+expression: records
+---
+- name: visa_compact
+  input: "4111111111111111"
+  rules:
+    - builtin: creditCard
+  mask:
+    Masked: "<CREDIT_CARD>"
+  rejects: true
+  audits: true
+- name: visa_spaced
+  input: card 4111 1111 1111 1111 ok
+  rules:
+    - builtin: creditCard
+  mask:
+    Masked: card <CREDIT_CARD> ok
+  rejects: true
+  audits: true
+- name: visa_hyphenated
+  input: card 4111-1111-1111-1111.
+  rules:
+    - builtin: creditCard
+  mask:
+    Masked: card <CREDIT_CARD>.
+  rejects: true
+  audits: true
+- name: mastercard
+  input: 5555-5555-5555-4444
+  rules:
+    - builtin: creditCard
+  mask:
+    Masked: "<CREDIT_CARD>"
+  rejects: true
+  audits: true
+- name: amex_compact
+  input: "378282246310005"
+  rules:
+    - builtin: creditCard
+  mask:
+    Masked: "<CREDIT_CARD>"
+  rejects: true
+  audits: true
+- name: amex_spaced
+  input: 3782 822463 10005
+  rules:
+    - builtin: creditCard
+  mask:
+    Masked: "<CREDIT_CARD>"
+  rejects: true
+  audits: true
+- name: invalid_checksum
+  input: 4111 1111 1111 1112
+  rules:
+    - builtin: creditCard
+  mask: NoMatch
+  rejects: false
+  audits: false
+- name: mixed_separators
+  input: 4111-1111 1111-1111
+  rules:
+    - builtin: creditCard
+  mask:
+    Masked: "<CREDIT_CARD>"
+  rejects: true
+  audits: true
+- name: valid_suffix_after_rejected_prefix
+  input: x 4000 4111 1111 1111 1111
+  rules:
+    - builtin: creditCard
+  mask: NoMatch
+  rejects: false
+  audits: false
+  gap:
+    mask:
+      Masked: x 4000 <CREDIT_CARD>
+    rejects: true
+    audits: true
+- name: two_valid_overlapping_windows
+  input: 4008 4111 1111 1111 1111
+  rules:
+    - builtin: creditCard
+  mask:
+    Masked: "<CREDIT_CARD> 1111"
+  rejects: true
+  audits: true
+  gap:
+    mask:
+      Masked: "<CREDIT_CARD>"
+- name: decimal_fraction
+  input: "0.4111111111111111"
+  rules:
+    - builtin: creditCard
+  mask:
+    Masked: 0.<CREDIT_CARD>
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: decimal_whole
+  input: "4111111111111111.5"
+  rules:
+    - builtin: creditCard
+  mask:
+    Masked: "<CREDIT_CARD>.5"
+  rejects: true
+  audits: true
+  gap:
+    mask: NoMatch
+    rejects: false
+    audits: false
+- name: two_cards
+  input: 4111-1111-1111-1111 and 5555-5555-5555-4444
+  rules:
+    - builtin: creditCard
+  mask:
+    Masked: "<CREDIT_CARD> and <CREDIT_CARD>"
+  rejects: true
+  audits: true
+- name: card_with_phone_rule
+  input: card 4111 1111 1111 1111 ok
+  rules:
+    - builtin: phoneNumber
+    - builtin: creditCard
+  mask:
+    Masked: card <PHONE_NUMBER> 1111 ok
+  rejects: true
+  audits: true
+  gap:
+    mask:
+      Masked: card <CREDIT_CARD> ok
