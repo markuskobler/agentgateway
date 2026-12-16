@@ -131,6 +131,8 @@ mod tests {
 	#[rstest::rstest]
 	#[case::rate_limit("rate_limit_error", "rate_limit_error", Some("rate_limit_exceeded"))]
 	#[case::overloaded("overloaded_error", "server_error", Some("server_is_overloaded"))]
+	#[case::billing("billing_error", "insufficient_quota", Some("insufficient_quota"))]
+	#[case::server("api_error", "server_error", None)]
 	#[case::invalid_request("invalid_request_error", "invalid_request_error", None)]
 	fn translate_error_keeps_the_error_category(
 		#[case] anthropic: &str,
@@ -740,7 +742,7 @@ pub mod from_completions {
 
 	pub fn translate_error(bytes: &Bytes) -> Result<Bytes, AIError> {
 		let error = match serde_json::from_slice::<messages::MessagesErrorResponse>(bytes) {
-			Ok(res) => openai_error(res.error),
+			Ok(res) => ir::ProviderError::from(res.error).into(),
 			Err(_) => async_openai::error::ApiError {
 				message: String::from_utf8_lossy(bytes).into_owned(),
 				r#type: Some("invalid_request_error".to_string()),
@@ -767,24 +769,7 @@ pub mod from_completions {
 	// Same shape as OpenAI's mid-stream error, which the SDKs raise on.
 	fn stream_error(error: messages::MessagesError) -> async_openai::error::WrappedError {
 		async_openai::error::WrappedError {
-			error: openai_error(error),
-		}
-	}
-
-	fn openai_error(error: messages::MessagesError) -> async_openai::error::ApiError {
-		let (r#type, code) = match error.r#type.as_str() {
-			"rate_limit_error" => ("rate_limit_error", Some("rate_limit_exceeded")),
-			"overloaded_error" => ("server_error", Some("server_is_overloaded")),
-			"billing_error" => ("insufficient_quota", Some("insufficient_quota")),
-			"api_error" => ("server_error", None),
-			other => (other, None),
-		};
-		async_openai::error::ApiError {
-			message: error.message,
-			r#type: Some(r#type.to_string()),
-			param: None,
-			code: code.map(str::to_string),
-			misalignment: None,
+			error: ir::ProviderError::from(error).into(),
 		}
 	}
 

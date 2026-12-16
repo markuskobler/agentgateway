@@ -1,6 +1,8 @@
 use serde_json::Value;
 
-use crate::conversion::ir::{self, Drops, ReplyPart, Speed, StopReason, WriteFromIr, append_text};
+use crate::conversion::ir::{
+	self, Drops, ProviderErrorKind, ReplyPart, Speed, StopReason, WriteFromIr, append_text,
+};
 use crate::types::completions::typed as completions;
 
 impl WriteFromIr<ir::Reply> for completions::Response {
@@ -38,6 +40,25 @@ impl WriteFromIr<ir::Reply> for completions::Response {
 			object: "chat.completion".to_string(),
 			usage: usage.map(completions::Usage::from),
 		})
+	}
+}
+
+impl From<ir::ProviderError> for async_openai::error::ApiError {
+	fn from(error: ir::ProviderError) -> Self {
+		let (r#type, code) = match error.kind {
+			ProviderErrorKind::RateLimited => ("rate_limit_error".into(), Some("rate_limit_exceeded")),
+			ProviderErrorKind::Overloaded => ("server_error".into(), Some("server_is_overloaded")),
+			ProviderErrorKind::Billing => ("insufficient_quota".into(), Some("insufficient_quota")),
+			ProviderErrorKind::Server => ("server_error".into(), None),
+			ProviderErrorKind::Other(r#type) => (r#type, None),
+		};
+		Self {
+			message: error.message,
+			r#type: Some(r#type),
+			param: None,
+			code: code.map(str::to_string),
+			misalignment: None,
+		}
 	}
 }
 

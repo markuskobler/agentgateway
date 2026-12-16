@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use crate::conversion::ir::{
-	self, Citation, Drops, ReadIntoIr, ReplyPart, StopReason, ToolArguments, Usage,
+	self, Citation, Drops, ProviderErrorKind, ReadIntoIr, ReplyPart, StopReason, ToolArguments, Usage,
 };
 use crate::types::messages::typed as messages;
 
@@ -153,5 +153,19 @@ fn read_usage(
 		reasoning_tokens: None,
 		input_audio_tokens: input_audio_tokens.map(|tokens| tokens as u64),
 		output_audio_tokens: output_audio_tokens.map(|tokens| tokens as u64),
+	}
+}
+
+impl From<messages::MessagesError> for ir::ProviderError {
+	fn from(error: messages::MessagesError) -> Self {
+		let messages::MessagesError { r#type, message } = error;
+		let kind = match r#type.as_str() {
+			"rate_limit_error" => ProviderErrorKind::RateLimited,
+			"overloaded_error" => ProviderErrorKind::Overloaded,
+			"billing_error" => ProviderErrorKind::Billing,
+			"api_error" => ProviderErrorKind::Server,
+			_ => ProviderErrorKind::Other(r#type),
+		};
+		Self { kind, message }
 	}
 }
