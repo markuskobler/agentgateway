@@ -7,6 +7,7 @@ use super::decode::read_stop_reason;
 use crate::conversion::ir::Usage;
 use crate::conversion::ir::messages::read_served_speed;
 use crate::conversion::ir::stream::{Decode, Ending, Event, Progress, StreamError, StreamState};
+use crate::conversion::messages::StreamingToolCalls;
 use crate::types::messages::typed::{
 	ContentBlock, MessagesStreamEvent as Wire, StopReason as Stop,
 };
@@ -25,6 +26,7 @@ pub struct Reader {
 	// Provider values the IR does not carry, kept for logging.
 	stop_reason: Option<Stop>,
 	iterations: Vec<UsageIteration>,
+	pub tool_calls: StreamingToolCalls,
 }
 
 enum Block {
@@ -86,7 +88,21 @@ impl Decode for Reader {
 					emit(Event::Reasoning(thinking.into()));
 				},
 				ContentBlock::Text(_) | ContentBlock::Thinking { .. } => {},
-				ContentBlock::ToolUse { id, name, .. } => {
+				ContentBlock::ServerToolUse {
+					id, name, input, ..
+				} => {
+					self
+						.tool_calls
+						.start(index, id.as_str(), name.as_str(), &input);
+					self.blocks.insert(index, Block::Ignored);
+				},
+				ContentBlock::ToolUse {
+					id, name, input, ..
+				} => {
+					// Logs include server tools, so only client calls get a new index.
+					self
+						.tool_calls
+						.start(index, id.as_str(), name.as_str(), &input);
 					let tool = self.next_tool;
 					self.next_tool += 1;
 					self.blocks.insert(
@@ -166,6 +182,12 @@ impl Reader {
 			return None;
 		};
 		let block = self.blocks.get_mut(&index);
+		if block.is_some()
+			&& delta.kind == "input_json_delta"
+			&& let Some(Payload(arguments)) = &delta.partial_json
+		{
+			self.tool_calls.append_arguments(index, arguments);
+		}
 		if matches!(block, Some(Block::Ignored)) {
 			return None;
 		}

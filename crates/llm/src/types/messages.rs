@@ -315,7 +315,7 @@ pub struct UsageIterationCacheCreation {
 	pub rest: serde_json::Value,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct AccountingUsage {
 	pub input_tokens: u64,
 	pub output_tokens: u64,

@@ -3228,6 +3228,659 @@ async fn process_streaming_bedrock_completions_normalizes_sse_headers_and_done()
 	);
 }
 
+/// Streams Anthropic Messages bytes through `process_streaming` for a Chat Completions client.
+mod messages_to_completions_stream {
+	use std::convert::Infallible;
+	use std::sync::Arc;
+	use std::sync::atomic::{AtomicUsize, Ordering};
+
+	use bytes::Bytes;
+	use futures_util::StreamExt;
+
+	use super::*;
+	use crate::proxy::httpproxy::PolicyClient;
+	use crate::telemetry::log::AsyncLog;
+	use crate::test_helpers::proxymock::setup_proxy_test;
+
+	const MODEL: &str = "claude-haiku-4-5-20251001";
+
+	#[test]
+	fn route_selects_anthropic_messages() {
+		let translation = provider()
+			.chat_translation(InputFormat::Completions, MODEL, true, None)
+			.expect("a streaming translation");
+		assert_eq!(translation.output, ChatFormat::AnthropicMessages);
+	}
+
+	/// Captured reply with thinking, text and two parallel tool calls, cut at many boundaries.
+	#[tokio::test]
+	async fn any_chunk_boundaries_give_the_same_reply() {
+		let input = fs::read(fixture_path(
+			"response/anthropic/stream_thinking_parallel_tools.json",
+		))
+		.unwrap();
+		let mut splits: Vec<Vec<Bytes>> = [1, 2, 7, 64, 333, input.len()]
+			.into_iter()
+			.map(|size| input.chunks(size).map(Bytes::copy_from_slice).collect())
+			.collect();
+		// Irregular cuts land inside field names, escapes and the blank line between events.
+		let mut irregular = Vec::new();
+		let mut rest = &input[..];
+		for size in [1, 13, 2, 97, 5, 41, 3].into_iter().cycle() {
+			if rest.is_empty() {
+				break;
+			}
+			let (head, tail) = rest.split_at(size.min(rest.len()));
+			irregular.push(Bytes::copy_from_slice(head));
+			rest = tail;
+		}
+		splits.push(irregular);
+
+		let mut baseline = None;
+		for split in splits {
+			let pieces = split.len();
+			let (text, log) = run(split).await;
+			let mut reply = chunks(&text);
+			for chunk in &mut reply {
+				chunk.as_object_mut().unwrap().remove("created");
+			}
+			assert_eq!(events(&text).last(), Some(&"[DONE]"));
+			match &baseline {
+				None => {
+					check_parallel_tools_reply(&reply);
+					check_parallel_tools_log(&log);
+					baseline = Some(reply);
+				},
+				Some(baseline) => assert_eq!(&reply, baseline, "{pieces} pieces"),
+			}
+		}
+	}
+
+	fn check_parallel_tools_reply(reply: &[Value]) {
+		assert_eq!(reply[0]["choices"][0]["delta"]["role"], "assistant");
+		let mut reasoning = String::new();
+		let mut content = String::new();
+		let mut tools: Vec<(String, String, String)> = Vec::new();
+		for chunk in reply {
+			assert_eq!(chunk["id"], "msg_011ChcMXVeYhpNEtmsgZSRxi");
+			assert_eq!(chunk["model"], MODEL);
+			assert_eq!(chunk["object"], "chat.completion.chunk");
+			let delta = &chunk["choices"][0]["delta"];
+			reasoning += delta["reasoning_content"].as_str().unwrap_or_default();
+			content += delta["content"].as_str().unwrap_or_default();
+			for call in delta["tool_calls"].as_array().into_iter().flatten() {
+				let index = call["index"].as_u64().unwrap() as usize;
+				if let Some(id) = call["id"].as_str() {
+					assert_eq!(index, tools.len(), "tool indexes count up from zero");
+					tools.push((
+						id.to_string(),
+						call["function"]["name"].as_str().unwrap().to_string(),
+						String::new(),
+					));
+				}
+				tools[index].2 += call["function"]["arguments"].as_str().unwrap_or_default();
+			}
+		}
+		assert_eq!(
+			reasoning,
+			"The user is asking for two pieces of information about Paris:\n1. The weather\n2. The local"
+		);
+		assert_eq!(
+			content,
+			"I'll get you the weather and local time for Paris right now."
+		);
+		let tools: Vec<_> = tools
+			.into_iter()
+			.map(|(id, name, arguments)| (id, name, serde_json::from_str::<Value>(&arguments).unwrap()))
+			.collect();
+		assert_eq!(
+			tools,
+			vec![
+				(
+					"toolu_01PMGcY2rjNjEChswD1QHJnq".to_string(),
+					"get_weather".to_string(),
+					json!({"location": "Paris"})
+				),
+				(
+					"toolu_011iek2X2CJgS3d73bZ413NM".to_string(),
+					"get_time".to_string(),
+					json!({"location": "Paris"})
+				),
+			]
+		);
+		let last = reply.last().unwrap();
+		assert_eq!(last["choices"][0]["finish_reason"], "tool_calls");
+		assert_eq!(last["usage"]["prompt_tokens"], 672);
+		assert_eq!(last["usage"]["completion_tokens"], 235);
+		assert_eq!(last["usage"]["total_tokens"], 907);
+		// Only the final chunk reports usage.
+		assert!(
+			reply[..reply.len() - 1]
+				.iter()
+				.all(|c| c["usage"].is_null())
+		);
+	}
+
+	fn check_parallel_tools_log(log: &LLMResponse) {
+		assert_eq!(log.provider_model.as_deref(), Some(MODEL));
+		assert_eq!(
+			log.response_id.as_deref(),
+			Some("msg_011ChcMXVeYhpNEtmsgZSRxi")
+		);
+		assert_eq!(log.service_tier.as_deref(), Some("standard"));
+		assert_eq!(log.input_tokens, Some(672));
+		assert_eq!(log.output_tokens, Some(235));
+		assert_eq!(log.total_tokens, Some(907));
+		assert_eq!(log.cached_input_tokens, Some(0));
+		assert_eq!(
+			log.finish_reasons.as_deref(),
+			Some(&[strng::literal!("tool_use")][..])
+		);
+		assert_eq!(
+			log.completion,
+			Some(vec![
+				"I'll get you the weather and local time for Paris right now.".to_string()
+			])
+		);
+		let messages = log.output_messages.as_ref().expect("tool calls are logged");
+		assert_eq!(messages.len(), 1);
+		assert_eq!(messages[0].finish_reason.as_deref(), Some("tool_use"));
+		let calls: Vec<_> = messages[0]
+			.content
+			.iter()
+			.map(|part| {
+				let agent_llm::OutputMessagePart::ToolCall {
+					id,
+					name,
+					arguments,
+				} = part;
+				(id.to_string(), name.to_string(), arguments.clone())
+			})
+			.collect();
+		assert_eq!(
+			calls,
+			vec![
+				(
+					"toolu_01PMGcY2rjNjEChswD1QHJnq".to_string(),
+					"get_weather".to_string(),
+					json!({"location": "Paris"})
+				),
+				(
+					"toolu_011iek2X2CJgS3d73bZ413NM".to_string(),
+					"get_time".to_string(),
+					json!({"location": "Paris"})
+				),
+			]
+		);
+		assert!(log.first_token.is_some());
+		assert!(!log.inter_chunk_latencies.is_empty());
+	}
+
+	#[tokio::test]
+	async fn server_tools_are_logged_without_consuming_client_tool_indices() {
+		let input = sse(&[
+			message_start(10, 1),
+			json!({"type": "content_block_start", "index": 0, "content_block":
+				{"type": "server_tool_use", "id": "srvtoolu_a", "name": "web_search", "input": {}}}),
+			json!({"type": "content_block_delta", "index": 0, "delta":
+				{"type": "input_json_delta", "partial_json": "{\"query\":\"Paris\"}"}}),
+			json!({"type": "content_block_stop", "index": 0}),
+			json!({"type": "content_block_start", "index": 1, "content_block":
+				{"type": "tool_use", "id": "toolu_b", "name": "now", "input": {}}}),
+			json!({"type": "content_block_stop", "index": 1}),
+			message_delta("tool_use", None, json!({"output_tokens": 20})),
+			json!({"type": "message_stop"}),
+		]);
+		let (text, log) = run_text(&input).await;
+		assert!(!text.contains("web_search"));
+		assert!(!text.contains("Paris"));
+		let reply = chunks(&text);
+		let call = &reply[0]["choices"][0]["delta"]["tool_calls"][0];
+		assert_eq!(call["index"], 0);
+		assert_eq!(call["id"], "toolu_b");
+
+		let messages = log.output_messages.unwrap();
+		let calls = messages[0].tool_calls();
+		assert_eq!(calls.len(), 2);
+		assert_eq!(calls[0].id.as_str(), "srvtoolu_a");
+		assert_eq!(calls[0].name.as_str(), "web_search");
+		assert_eq!(calls[0].arguments, json!({"query": "Paris"}));
+		assert_eq!(calls[1].id.as_str(), "toolu_b");
+	}
+
+	/// A tool call with no argument deltas gets `{}`, and empty fragments are not sent.
+	#[tokio::test]
+	async fn tool_argument_fragments() {
+		let input = sse(&[
+			message_start(10, 1),
+			json!({"type": "content_block_start", "index": 0, "content_block":
+				{"type": "tool_use", "id": "toolu_a", "name": "now", "input": {}}}),
+			json!({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": ""}}),
+			json!({"type": "content_block_stop", "index": 0}),
+			json!({"type": "content_block_start", "index": 1, "content_block":
+				{"type": "tool_use", "id": "toolu_b", "name": "echo", "input": {}}}),
+			json!({"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": "{\"text\": \"a\\\"b"}}),
+			json!({"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": ""}}),
+			json!({"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": "\"}"}}),
+			json!({"type": "content_block_stop", "index": 1}),
+			message_delta("tool_use", None, json!({"output_tokens": 20})),
+			json!({"type": "message_stop"}),
+		]);
+		let (text, log) = run_text(&input).await;
+		let fragments: Vec<(u64, Option<String>, Option<String>)> = chunks(&text)
+			.iter()
+			.flat_map(|chunk| {
+				chunk["choices"][0]["delta"]["tool_calls"]
+					.as_array()
+					.cloned()
+					.unwrap_or_default()
+			})
+			.map(|call| {
+				(
+					call["index"].as_u64().unwrap(),
+					call["function"]["name"].as_str().map(String::from),
+					call["function"]["arguments"].as_str().map(String::from),
+				)
+			})
+			.collect();
+		assert_eq!(
+			fragments,
+			vec![
+				(0, Some("now".into()), None),
+				(0, None, Some("{}".into())),
+				(1, Some("echo".into()), None),
+				(1, None, Some("{\"text\": \"a\\\"b".into())),
+				(1, None, Some("\"}".into())),
+			]
+		);
+		let messages = log.output_messages.unwrap();
+		let arguments: Vec<_> = messages[0]
+			.content
+			.iter()
+			.map(|part| {
+				let agent_llm::OutputMessagePart::ToolCall { arguments, .. } = part;
+				arguments.clone()
+			})
+			.collect();
+		assert_eq!(arguments, vec![json!({}), json!({"text": "a\"b"})]);
+	}
+
+	/// The client gets the Chat Completions reason; the log keeps Anthropic's.
+	#[rstest::rstest]
+	#[case::end_turn("end_turn", None, "stop")]
+	#[case::stop_sequence("stop_sequence", Some("END"), "stop")]
+	#[case::max_tokens("max_tokens", None, "length")]
+	#[case::context_window("model_context_window_exceeded", None, "length")]
+	#[case::refusal("refusal", None, "content_filter")]
+	#[case::pause_turn("pause_turn", None, "stop")]
+	// Without a client tool call (a server tool's blocks are dropped) there is nothing to call.
+	#[case::tool_use_without_call("tool_use", None, "stop")]
+	#[tokio::test]
+	async fn finish_reasons(
+		#[case] stop_reason: &str,
+		#[case] stop_sequence: Option<&str>,
+		#[case] expected: &str,
+	) {
+		let mut stream = vec![message_start(10, 1)];
+		stream.extend(text_block(0, "Hi"));
+		stream.push(message_delta(
+			stop_reason,
+			stop_sequence,
+			json!({"output_tokens": 2}),
+		));
+		stream.push(json!({"type": "message_stop"}));
+		let (text, log) = run_text(&sse(&stream)).await;
+		let reply = chunks(&text);
+		assert_eq!(
+			reply.last().unwrap()["choices"][0]["finish_reason"],
+			expected
+		);
+		assert_eq!(events(&text).last(), Some(&"[DONE]"));
+		assert_eq!(
+			log.finish_reasons.as_deref(),
+			Some(&[strng::new(stop_reason)][..])
+		);
+	}
+
+	/// A count `message_delta` leaves out keeps its earlier value; a zero it sends is a zero.
+	#[rstest::rstest]
+	#[case::absent(json!({"output_tokens": 7}), (10, 7))]
+	#[case::zero(json!({"input_tokens": 0, "output_tokens": 0}), (0, 0))]
+	#[tokio::test]
+	async fn zero_and_absent_usage(#[case] delta_usage: Value, #[case] expected: (u64, u64)) {
+		let mut stream = vec![message_start(10, 1)];
+		stream.extend(text_block(0, "Hi"));
+		stream.push(message_delta("end_turn", None, delta_usage));
+		stream.push(json!({"type": "message_stop"}));
+		let (text, log) = run_text(&sse(&stream)).await;
+		let reply = chunks(&text);
+		let usage = &reply.last().unwrap()["usage"];
+		assert_eq!(
+			(
+				usage["prompt_tokens"].as_u64().unwrap(),
+				usage["completion_tokens"].as_u64().unwrap()
+			),
+			expected
+		);
+		assert_eq!(
+			(log.input_tokens, log.output_tokens),
+			(Some(expected.0), Some(expected.1))
+		);
+	}
+
+	/// After an error the client stream ends at the error event, with no `[DONE]`. Counts that
+	/// arrive afterwards still reach the log.
+	#[tokio::test]
+	async fn usage_after_error() {
+		let mut stream = vec![message_start(10, 1)];
+		stream.extend(text_block(0, "Hi").into_iter().take(2));
+		stream.push(overloaded());
+		stream.push(message_delta("end_turn", None, json!({"output_tokens": 9})));
+		stream.push(json!({"type": "message_stop"}));
+		let (text, log) = run_text(&sse(&stream)).await;
+		let data = events(&text);
+		assert_eq!(data.len(), 2, "{text}");
+		let first: Value = serde_json::from_str(data[0]).unwrap();
+		assert_eq!(first["choices"][0]["delta"]["content"], "Hi");
+		assert_error_event(data[1]);
+		assert!(data[1].contains("Overloaded"));
+		assert_eq!(log.input_tokens, Some(10));
+		assert_eq!(log.output_tokens, Some(9));
+		assert_eq!(log.completion, Some(vec!["Hi".to_string()]));
+	}
+
+	/// The captured mid-stream error ends without `[DONE]`.
+	#[tokio::test]
+	async fn captured_error_after_output() {
+		let input = fs::read_to_string(fixture_path("response/anthropic/stream_error.json")).unwrap();
+		let (text, log) = run_text(&input).await;
+		let data = events(&text);
+		assert_eq!(data.len(), 2, "{text}");
+		assert_error_event(data[1]);
+		assert_eq!(log.completion, Some(vec!["Hi there".to_string()]));
+		assert!(log.first_token.is_some());
+	}
+
+	/// The status is already sent, so an error before any output is an error event and `[DONE]`.
+	#[tokio::test]
+	async fn error_before_output() {
+		let (text, log) = run_text(&sse(&[message_start(10, 1), overloaded()])).await;
+		let data = events(&text);
+		assert_eq!(data.len(), 2, "{text}");
+		assert_error_event(data[0]);
+		assert!(data[0].contains("Overloaded"));
+		assert_eq!(data[1], "[DONE]");
+		assert_eq!(log.input_tokens, Some(10));
+		assert_eq!(log.completion, Some(vec![String::new()]));
+	}
+
+	/// A provider that closes the stream early gives the client no finish reason.
+	#[tokio::test]
+	async fn closed_mid_reply() {
+		let mut stream = vec![message_start(10, 1)];
+		stream.extend(text_block(0, "Hi").into_iter().take(2));
+		let (text, log) = run_text(&sse(&stream)).await;
+		let data = events(&text);
+		assert_eq!(data.len(), 2, "{text}");
+		assert!(!text.contains("finish_reason"));
+		assert_eq!(data[1], "[DONE]");
+		assert_eq!(log.completion, Some(vec!["Hi".to_string()]));
+		assert_eq!(log.finish_reasons, None);
+	}
+
+	/// Input that stops inside an event lost part of the reply.
+	#[tokio::test]
+	async fn cut_off_inside_an_event() {
+		let mut stream = vec![message_start(10, 1)];
+		stream.extend(text_block(0, "Hi").into_iter().take(2));
+		let (text, _) = run_text(&format!("{}data: {{\"type\":\"content", sse(&stream))).await;
+		let data = events(&text);
+		assert_eq!(data.len(), 2, "{text}");
+		assert_error_event(data[1]);
+	}
+
+	#[tokio::test]
+	async fn client_disconnect_logs_what_was_read() {
+		let mut stream = vec![message_start(10, 1)];
+		stream.extend(text_block(0, "Hi"));
+		stream.push(message_delta("end_turn", None, json!({"output_tokens": 2})));
+		let chunks = stream.into_iter().map(|event| Bytes::from(sse(&[event])));
+		let (resp, log) = start(body_of(chunks.collect()));
+		let mut body = resp.into_body();
+		body.frame().await.unwrap().unwrap();
+		assert_eq!(log.load_clone().unwrap().response.completion, None);
+		drop(body);
+		let response = log.load_clone().unwrap().response;
+		assert_eq!(response.completion, Some(vec!["Hi".to_string()]));
+		assert_eq!(response.input_tokens, Some(10));
+		assert_eq!(response.finish_reasons, None);
+	}
+
+	#[tokio::test]
+	async fn per_pass_usage_is_logged() {
+		let input =
+			fs::read_to_string(fixture_path("response/anthropic/stream_iterations.json")).unwrap();
+		let (_, log) = run_text(&input).await;
+		assert!(log.usage_lines.len() > 1, "{:?}", log.usage_lines);
+		let output: u64 = log.usage_lines.iter().map(|line| line.output_tokens).sum();
+		assert_eq!(log.output_tokens, Some(output));
+	}
+
+	/// A failed upstream body fails the client body, after an error event once output started.
+	#[tokio::test]
+	async fn upstream_failure() {
+		let mut stream = vec![message_start(10, 1)];
+		stream.extend(text_block(0, "Hi").into_iter().take(2));
+		for (input, sent) in [(sse(&stream[..1]), 0), (sse(&stream), 2)] {
+			let upstream = Body::from_stream(futures_util::stream::iter([
+				Ok(Bytes::from(input)),
+				Err(std::io::Error::other("connection reset")),
+			]));
+			let (resp, _) = start(upstream);
+			let mut body = resp.into_body();
+			let mut data = Vec::new();
+			let failed = loop {
+				match body.frame().await {
+					Some(Ok(frame)) => data.extend_from_slice(&frame.into_data().unwrap()),
+					Some(Err(_)) => break true,
+					None => break false,
+				}
+			};
+			assert!(failed, "the client body must fail");
+			let text = String::from_utf8(data).unwrap();
+			if sent == 0 {
+				assert_eq!(text, "");
+			} else {
+				let data = events(&text);
+				assert_eq!(data.len(), sent, "{text}");
+				assert_error_event(data[1]);
+			}
+		}
+	}
+
+	/// Upstream is read only as the client takes output, so a slow client holds back the provider.
+	#[tokio::test]
+	async fn slow_consumer_bounds_reads() {
+		const DELTAS: usize = 200;
+		let mut input = vec![
+			message_start(10, 1),
+			json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
+		];
+		for i in 0..DELTAS {
+			input.push(json!({"type": "content_block_delta", "index": 0,
+				"delta": {"type": "text_delta", "text": format!("{i} ")}}));
+		}
+		input.push(json!({"type": "content_block_stop", "index": 0}));
+		input.push(message_delta(
+			"end_turn",
+			None,
+			json!({"output_tokens": 200}),
+		));
+		input.push(json!({"type": "message_stop"}));
+		let total = input.len();
+
+		let pulled = Arc::new(AtomicUsize::new(0));
+		let counter = pulled.clone();
+		let upstream = Body::from_stream(
+			futures_util::stream::iter(
+				input
+					.into_iter()
+					.map(|event| Ok::<_, Infallible>(Bytes::from(sse(&[event])))),
+			)
+			.inspect(move |_| {
+				counter.fetch_add(1, Ordering::SeqCst);
+			}),
+		);
+		let (resp, _) = start(upstream);
+		let mut body = resp.into_body();
+		let mut frames = 0;
+		while let Some(frame) = body.frame().await {
+			frame.unwrap();
+			frames += 1;
+			// Each upstream chunk is one event. Four produce no output (message_start,
+			// content_block_start, content_block_stop and message_delta); the rest one frame each.
+			let read = pulled.load(Ordering::SeqCst);
+			let silent = if frames <= DELTAS { 2 } else { 4 };
+			assert_eq!(read, frames + silent, "upstream reads for {frames} frames");
+			if frames == 5 {
+				for _ in 0..10 {
+					tokio::task::yield_now().await;
+				}
+				assert_eq!(pulled.load(Ordering::SeqCst), read, "nothing reads ahead");
+			}
+		}
+		assert_eq!(pulled.load(Ordering::SeqCst), total);
+	}
+
+	fn provider() -> AIProvider {
+		AIProvider::Anthropic(anthropic::Provider {
+			model_override: None,
+		})
+	}
+
+	fn start(upstream: Body) -> (Response, AsyncLog<LLMInfo>) {
+		let log = AsyncLog::default();
+		let mut resp = Response::new(upstream);
+		resp.headers_mut().insert(
+			::http::header::CONTENT_TYPE,
+			"text/event-stream".parse().unwrap(),
+		);
+		let translated = provider()
+			.process_streaming(
+				PolicyClient::new(setup_proxy_test("{}").unwrap().pi),
+				LLMRequest {
+					input_format: InputFormat::Completions,
+					cache_convention: CacheTokenConvention::pending(),
+					request_model: MODEL.into(),
+					streaming: true,
+					..Default::default()
+				},
+				LLMResponsePolicies::default(),
+				None,
+				LLMLogging {
+					response: log.clone(),
+					content: agent_llm::LogContentFields {
+						completion: true,
+						tool_calls: true,
+					},
+					..Default::default()
+				},
+				None,
+				resp,
+			)
+			.expect("Messages to Completions streams");
+		(translated, log)
+	}
+
+	fn body_of(chunks: Vec<Bytes>) -> Body {
+		Body::from_stream(futures_util::stream::iter(
+			chunks.into_iter().map(Ok::<_, Infallible>),
+		))
+	}
+
+	async fn run(chunks: Vec<Bytes>) -> (String, LLMResponse) {
+		let (resp, log) = start(body_of(chunks));
+		let body = resp.into_body().collect().await.unwrap().to_bytes();
+		let text = String::from_utf8(body.to_vec()).unwrap();
+		(text, log.load_clone().unwrap().response)
+	}
+
+	async fn run_text(input: &str) -> (String, LLMResponse) {
+		run(vec![Bytes::from(input.to_string())]).await
+	}
+
+	/// The `data:` payloads of a client stream.
+	fn events(text: &str) -> Vec<&str> {
+		assert!(
+			text.ends_with("\n\n"),
+			"stream must end on an event boundary:\n{text}"
+		);
+		text
+			.split_terminator("\n\n")
+			.map(|event| {
+				event
+					.strip_prefix("data: ")
+					.unwrap_or_else(|| panic!("one data line per event, got {event:?}"))
+			})
+			.collect()
+	}
+
+	fn chunks(text: &str) -> Vec<Value> {
+		events(text)
+			.into_iter()
+			.filter(|data| *data != "[DONE]")
+			.map(|data| serde_json::from_str(data).unwrap())
+			.collect()
+	}
+
+	fn sse(events: &[Value]) -> String {
+		events
+			.iter()
+			.map(|event| {
+				format!(
+					"event: {}\ndata: {event}\n\n",
+					event["type"].as_str().unwrap()
+				)
+			})
+			.collect()
+	}
+
+	fn message_start(input_tokens: u64, output_tokens: u64) -> Value {
+		json!({"type": "message_start", "message": {
+			"id": "msg_test", "type": "message", "role": "assistant", "model": MODEL,
+			"content": [], "stop_reason": null, "stop_sequence": null,
+			"usage": {"input_tokens": input_tokens, "output_tokens": output_tokens},
+		}})
+	}
+
+	fn text_block(index: usize, text: &str) -> [Value; 3] {
+		[
+			json!({"type": "content_block_start", "index": index, "content_block": {"type": "text", "text": ""}}),
+			json!({"type": "content_block_delta", "index": index, "delta": {"type": "text_delta", "text": text}}),
+			json!({"type": "content_block_stop", "index": index}),
+		]
+	}
+
+	fn message_delta(stop_reason: &str, stop_sequence: Option<&str>, usage: Value) -> Value {
+		json!({"type": "message_delta",
+			"delta": {"stop_reason": stop_reason, "stop_sequence": stop_sequence},
+			"usage": usage})
+	}
+
+	fn overloaded() -> Value {
+		json!({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}})
+	}
+
+	fn assert_error_event(data: &str) {
+		let error: Value = serde_json::from_str(data).unwrap();
+		assert!(
+			error["error"]["message"].is_string(),
+			"not an OpenAI error event: {data}"
+		);
+		assert!(error.get("choices").is_none());
+	}
+}
+
 #[tokio::test]
 async fn process_streaming_exposes_request_llm_context_to_response_cel() {
 	use crate::cel::{Executor, Expression, LLMContext};

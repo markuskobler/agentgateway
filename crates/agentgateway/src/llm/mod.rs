@@ -843,7 +843,7 @@ impl ChatTranslation {
 					conversion::messages::passthrough_stream(b, ctx.buffer_limit, ctx.logger, ctx.log_content)
 				}),
 				InputFormat::Completions => resp.map(|b| {
-					conversion::messages::from_completions::translate_stream(
+					conversion::messages::from_completions::translate_stream_ir(
 						b,
 						ctx.buffer_limit,
 						ctx.logger,

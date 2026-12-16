@@ -6,6 +6,7 @@ pub mod copilot;
 pub mod gemini;
 pub mod generate_content;
 pub(crate) mod ir;
+pub(crate) mod ir_stream;
 pub mod messages;
 pub mod namespace_tools;
 pub mod openai_compat;

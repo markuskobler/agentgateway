@@ -2018,13 +2018,20 @@ mod responses {
 	#[tokio::test]
 	async fn messages_to_completions_stream_ir() {
 		let created = regex::Regex::new(CREATED_FILTER.0).unwrap();
-		for (route, path) in stream_cases()
+		for (_, path) in stream_cases()
 			.into_iter()
 			.filter(|(route, _)| *route == MESSAGES_TO_COMPLETIONS)
 		{
 			let input = Bytes::from(fs::read(fixture_path(&path)).unwrap());
 			let baseline = run_stream(vec![input.clone()], |response, reporter| {
-				translate_stream(route, response, reporter)
+				response.map(|body| {
+					conversion::messages::from_completions::translate_stream(
+						body,
+						1024 * 1024,
+						reporter,
+						LogContentFields::default(),
+					)
+				})
 			})
 			.await;
 			assert!(baseline.error.is_none());
@@ -2504,7 +2511,7 @@ mod responses {
 				conversion::messages::passthrough_stream(body, BUFFER_LIMIT, reporter, LOG_CONTENT)
 			}),
 			MESSAGES_TO_COMPLETIONS => response.map(|body| {
-				conversion::messages::from_completions::translate_stream(
+				conversion::messages::from_completions::translate_stream_ir(
 					body,
 					BUFFER_LIMIT,
 					reporter,
@@ -2748,7 +2755,7 @@ event: message_stop
 data: {"type":"message_stop"}
 
 "#;
-		let output = conversion::messages::from_completions::translate_stream(
+		let output = conversion::messages::from_completions::translate_stream_ir(
 			agent_http::Body::from(input),
 			1024 * 1024,
 			StreamingUsageGuard::default(),

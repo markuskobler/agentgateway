@@ -766,6 +766,17 @@ pub mod from_completions {
 		))
 	}
 
+	/// Translates through the IR stream reader and writer. `conversion::ir_stream` describes how a
+	/// failed or unfinished reply ends.
+	pub fn translate_stream_ir(
+		b: Body,
+		buffer_limit: usize,
+		log: StreamingUsageGuard,
+		log_content: crate::LogContentFields,
+	) -> Body {
+		crate::conversion::ir_stream::messages_to_completions(b, buffer_limit, log, log_content)
+	}
+
 	// Same shape as OpenAI's mid-stream error, which the SDKs raise on.
 	fn stream_error(error: messages::MessagesError) -> async_openai::error::WrappedError {
 		async_openai::error::WrappedError {
@@ -1174,6 +1185,7 @@ struct PendingStreamingToolCall {
 	arguments: String,
 }
 
+#[derive(Default)]
 pub(crate) struct StreamingToolCalls {
 	calls: Option<BTreeMap<usize, PendingStreamingToolCall>>,
 }

@@ -17,7 +17,6 @@ pub mod completions;
 pub mod generate_content;
 pub mod messages;
 pub mod responses;
-#[allow(dead_code)]
 pub mod stream;
 
 /// Reads a wire value into an IR request or reply using the source format's context.

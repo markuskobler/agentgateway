@@ -87,7 +87,7 @@ type CompletionsToCompletions = ToCompletions<completions::read_stream::Reader>;
 pub struct ToCompletions<R> {
 	frames: SseDecoder,
 	input: BytesMut,
-	reader: R,
+	pub reader: R,
 	state: StreamState,
 	writer: completions::write_stream::Writer,
 	finished: bool,
@@ -197,10 +197,6 @@ impl<R: Decode> ToCompletions<R> {
 	#[cfg(test)]
 	pub fn usage(&self) -> Option<Usage> {
 		self.state.usage.totals()
-	}
-
-	pub fn reader(&self) -> &R {
-		&self.reader
 	}
 
 	#[cfg(test)]
