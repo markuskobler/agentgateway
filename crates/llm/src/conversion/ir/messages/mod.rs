@@ -7,6 +7,8 @@ use crate::types::messages::typed as messages;
 
 mod decode;
 mod parse;
+#[allow(dead_code)]
+pub(crate) mod read_stream;
 mod render;
 mod write;
 

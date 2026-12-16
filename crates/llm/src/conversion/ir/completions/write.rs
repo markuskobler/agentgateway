@@ -20,7 +20,10 @@ impl WriteFromIr<ir::Reply> for completions::Response {
 			speed,
 			service_tier,
 		} = reply;
-		let finish_reason = writer.finish_reason(&stop_reason, &parts);
+		let calls_tool = parts
+			.iter()
+			.any(|part| matches!(part, ReplyPart::ToolCall { .. }));
+		let finish_reason = finish_reason(&stop_reason, calls_tool, writer.dropped);
 		let message = writer.message(parts);
 
 		Ok(Self {
@@ -139,32 +142,26 @@ impl Writer<'_> {
 			..completions::ResponseMessage::assistant()
 		}
 	}
+}
 
-	/// A completed turn with a tool call has its own finish reason. Chat Completions has no place
-	/// for the stop sequence that matched or for running out of context.
-	fn finish_reason(
-		&mut self,
-		reason: &StopReason,
-		parts: &[ReplyPart],
-	) -> completions::FinishReason {
-		match reason {
-			StopReason::Completed
-				if parts
-					.iter()
-					.any(|part| matches!(part, ReplyPart::ToolCall { .. })) =>
-			{
-				completions::FinishReason::ToolCalls
-			},
-			StopReason::Completed => completions::FinishReason::Stop,
-			StopReason::StopSequence(sequence) => {
-				if sequence.is_some() {
-					self.dropped.unsupported("stop_sequence");
-				}
-				completions::FinishReason::Stop
-			},
-			StopReason::ToolUse => completions::FinishReason::ToolCalls,
-			StopReason::Length | StopReason::ContextWindow => completions::FinishReason::Length,
-			StopReason::ContentFilter => completions::FinishReason::ContentFilter,
-		}
+/// A completed turn with a tool call has its own finish reason. Chat Completions has no place
+/// for the stop sequence that matched or for running out of context.
+pub(crate) fn finish_reason(
+	reason: &StopReason,
+	calls_tool: bool,
+	dropped: &mut Drops,
+) -> completions::FinishReason {
+	match reason {
+		StopReason::Completed if calls_tool => completions::FinishReason::ToolCalls,
+		StopReason::Completed => completions::FinishReason::Stop,
+		StopReason::StopSequence(sequence) => {
+			if sequence.is_some() {
+				dropped.unsupported("stop_sequence");
+			}
+			completions::FinishReason::Stop
+		},
+		StopReason::ToolUse => completions::FinishReason::ToolCalls,
+		StopReason::Length | StopReason::ContextWindow => completions::FinishReason::Length,
+		StopReason::ContentFilter => completions::FinishReason::ContentFilter,
 	}
 }

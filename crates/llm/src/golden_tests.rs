@@ -1256,8 +1256,9 @@ mod responses {
 	}
 
 	/// Generated ids and timestamps, which differ between runs.
+	const CREATED_FILTER: (&str, &str) = (r#""created":[0-9]+"#, r#""created":123"#);
 	const STREAM_FILTERS: &[(&str, &str)] = &[
-		(r#""created":[0-9]+"#, r#""created":123"#),
+		CREATED_FILTER,
 		(r#""created_at":[0-9]+"#, r#""created_at":123"#),
 		(r#""id":"(resp|msg|call)_[0-9a-f]+""#, r#""id":"$1_xxx""#),
 		(r#""id":"rs_[0-9a-f]{16}""#, r#""id":"rs_xxx""#),
@@ -2012,6 +2013,45 @@ mod responses {
 				"token_count": token_count,
 			}));
 		});
+	}
+
+	#[tokio::test]
+	async fn messages_to_completions_stream_ir() {
+		let created = regex::Regex::new(CREATED_FILTER.0).unwrap();
+		for (route, path) in stream_cases()
+			.into_iter()
+			.filter(|(route, _)| *route == MESSAGES_TO_COMPLETIONS)
+		{
+			let input = Bytes::from(fs::read(fixture_path(&path)).unwrap());
+			let baseline = run_stream(vec![input.clone()], |response, reporter| {
+				translate_stream(route, response, reporter)
+			})
+			.await;
+			assert!(baseline.error.is_none());
+			let expected = std::str::from_utf8(&baseline.sent).unwrap();
+			let expected = created.replace_all(expected, CREATED_FILTER.1);
+			// The IR ends a failed reply with the error itself.
+			let expected = if path.ends_with("stream_error.json") {
+				expected.strip_suffix("data: [DONE]\n\n").unwrap()
+			} else {
+				&expected
+			};
+			for size in [1, input.len()] {
+				let mut reply = conversion::ir::stream::MessagesToCompletions::new(1024 * 1024, 123);
+				let mut sent = Vec::new();
+				for chunk in input.chunks(size) {
+					reply.push(chunk);
+					sent.extend_from_slice(&reply.take_output());
+				}
+				reply.finish();
+				sent.extend_from_slice(&reply.take_output());
+				assert_eq!(
+					std::str::from_utf8(&sent).unwrap(),
+					expected,
+					"{path}, chunks of {size}"
+				);
+			}
+		}
 	}
 
 	#[tokio::test]

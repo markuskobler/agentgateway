@@ -10,8 +10,11 @@ use crate::types::completions::typed as completions;
 
 mod decode;
 mod parse;
+#[cfg(test)]
+pub(crate) mod read_stream;
 mod render;
 mod write;
+pub(crate) mod write_stream;
 
 pub use render::RequestOptions;
 pub use write::write_service_tier;

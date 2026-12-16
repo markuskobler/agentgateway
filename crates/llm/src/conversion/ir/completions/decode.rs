@@ -43,7 +43,10 @@ impl ReadIntoIr<ir::Reply> for completions::Response {
 	}
 }
 
-fn read_stop_reason(reason: Option<completions::FinishReason>, rest: &Value) -> ir::StopReason {
+pub(crate) fn read_stop_reason(
+	reason: Option<completions::FinishReason>,
+	rest: &Value,
+) -> ir::StopReason {
 	match reason {
 		Some(completions::FinishReason::Length) => ir::StopReason::Length,
 		Some(completions::FinishReason::ContentFilter) => ir::StopReason::ContentFilter,
@@ -59,7 +62,9 @@ fn read_stop_reason(reason: Option<completions::FinishReason>, rest: &Value) -> 
 }
 
 /// A faster tier is the speed the reply was served with; any other is its capacity tier.
-fn read_service_tier(tier: Option<completions::ServiceTier>) -> (Option<Speed>, Option<String>) {
+pub(crate) fn read_service_tier(
+	tier: Option<completions::ServiceTier>,
+) -> (Option<Speed>, Option<String>) {
 	let Some(tier) = tier else {
 		return (None, None);
 	};

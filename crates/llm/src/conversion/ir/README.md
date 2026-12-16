@@ -1,6 +1,6 @@
 # LLM intermediate representation
 
-The gateway translates buffered requests and replies through a shared
+The gateway translates requests and replies through a shared
 intermediate representation (IR). A new provider can support multiple
 client formats without a separate converter for each one.
 
@@ -17,6 +17,20 @@ file per direction it supports.
 Readers implement `ReadIntoIr` and writers implement `WriteFromIr`. Both share
 one `Drops` per translation, which records the fields the reader left unread
 and the fields the writer could not represent.
+
+## How streamed replies work
+
+Messages replies to Chat Completions clients are also streamed through the IR.
+`stream/mod.rs` drives the translation: a reader (`read_stream.rs`) turns each
+provider event into `Event`s, and a writer (`write_stream.rs`) turns those into
+client events. Deltas borrow their text from the provider's frame.
+
+A reader skips events it does not recognize, because providers add new ones.
+The reply fails only when the provider reports an error or the input itself is
+broken. If the provider stops without a stop reason, the client gets no finish
+reason.
+
+Streamed replies do not report their drops yet.
 
 ## Adding a provider
 

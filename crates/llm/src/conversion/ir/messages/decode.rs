@@ -115,7 +115,7 @@ impl Reader<'_> {
 	}
 }
 
-fn read_stop_reason(
+pub(crate) fn read_stop_reason(
 	reason: Option<messages::StopReason>,
 	stop_sequence: Option<String>,
 ) -> StopReason {
@@ -141,18 +141,26 @@ fn read_usage(
 	input_audio_tokens: Option<usize>,
 	output_audio_tokens: Option<usize>,
 ) -> Usage {
-	let accounting = usage.accounting();
 	Usage {
-		input_tokens: accounting
-			.input_tokens
-			.saturating_add(accounting.cache_read_input_tokens.unwrap_or_default())
-			.saturating_add(accounting.cache_creation_input_tokens.unwrap_or_default()),
-		output_tokens: accounting.output_tokens,
-		cache_read_tokens: accounting.cache_read_input_tokens,
-		cache_write_tokens: accounting.cache_creation_input_tokens,
-		reasoning_tokens: None,
 		input_audio_tokens: input_audio_tokens.map(|tokens| tokens as u64),
 		output_audio_tokens: output_audio_tokens.map(|tokens| tokens as u64),
+		..usage.accounting().into()
+	}
+}
+
+impl From<crate::types::messages::AccountingUsage> for Usage {
+	fn from(accounting: crate::types::messages::AccountingUsage) -> Self {
+		Usage {
+			input_tokens: accounting
+				.input_tokens
+				.saturating_add(accounting.cache_read_input_tokens.unwrap_or_default())
+				.saturating_add(accounting.cache_creation_input_tokens.unwrap_or_default()),
+			output_tokens: accounting.output_tokens,
+			cache_read_tokens: accounting.cache_read_input_tokens,
+			cache_write_tokens: accounting.cache_creation_input_tokens,
+			reasoning_tokens: None,
+			..Default::default()
+		}
 	}
 }
 
