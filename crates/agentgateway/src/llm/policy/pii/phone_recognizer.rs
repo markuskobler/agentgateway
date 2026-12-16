@@ -49,6 +49,8 @@ impl Recognizer for PhoneRecognizer {
 				let Some(country) = to_country(region) else {
 					continue;
 				};
+				#[cfg(any(test, feature = "internal_benches"))]
+				PARSE_CALLS.with(|calls| calls.set(calls.get() + 1));
 				if let Ok(num) = parse(Some(country), candidate) {
 					if !num.is_valid() {
 						continue;
@@ -97,6 +99,17 @@ impl Recognizer for PhoneRecognizer {
 	fn name(&self) -> &str {
 		"PHONE_NUMBER"
 	}
+}
+
+#[cfg(any(test, feature = "internal_benches"))]
+thread_local! {
+	static PARSE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Regional parses run on this thread so far.
+#[cfg(any(test, feature = "internal_benches"))]
+pub(super) fn parse_calls() -> usize {
+	PARSE_CALLS.with(std::cell::Cell::get)
 }
 
 fn split_numbers(

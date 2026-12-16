@@ -42,3 +42,6 @@ pub fn recognizer(
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+#[cfg(any(test, feature = "internal_benches"))]
+mod benches;

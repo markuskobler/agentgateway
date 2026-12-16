@@ -1,0 +1,18 @@
+---
+source: crates/agentgateway/src/llm/policy/pii/benches.rs
+expression: "calls.join(\"\\n\")"
+---
+prose/128: 130 bytes, 0 parses
+numeric_table/128: 164 bytes, 28 parses
+dense_phones/128: 144 bytes, 112 parses
+valid_identifiers/128: 155 bytes, 56 parses
+invalid_identifiers/128: 184 bytes, 126 parses
+mixed_unicode/128: 238 bytes, 14 parses
+long_failed_candidates/128: 230 bytes, 238 parses
+prose/4096: 4160 bytes, 0 parses
+numeric_table/4096: 4100 bytes, 700 parses
+dense_phones/4096: 4104 bytes, 3192 parses
+valid_identifiers/4096: 4185 bytes, 1512 parses
+invalid_identifiers/4096: 4140 bytes, 2835 parses
+mixed_unicode/4096: 4165 bytes, 245 parses
+long_failed_candidates/4096: 4140 bytes, 4284 parses
