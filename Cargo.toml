@@ -15,6 +15,7 @@ members = [
     "crates/cel-fork/cel-derive",
     "crates/celx",
     "crates/llm",
+    "crates/llm-pii",
     "crates/pool",
     "crates/core",
     "crates/http",
@@ -33,6 +34,7 @@ default-members = [
     "crates/cel-fork/cel-derive",
     "crates/celx",
     "crates/llm",
+    "crates/llm-pii",
     "crates/pool",
     "crates/core",
     "crates/http",
@@ -249,9 +251,11 @@ tracing-subscriber = { version = "0.3", features = [
     "json",
 ] }
 twox-hash = { version = "2.1", default-features = false, features = ["std", "xxhash3_64"] }
+unicode-ident = "1.0"
 url = "2.5"
 uuid = { version = "1.23", features = ["v4", "v7"] }
 wiremock = { version = "0.6", features = ["tls"] }
+winnow = "1.0.4"
 x509-parser = { version = "0.18", default-features = false, features = ["verify-aws"] }
 zstd = "0.14"
 which = "8.0"
