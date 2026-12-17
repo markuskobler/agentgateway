@@ -1,0 +1,182 @@
+---
+source: crates/llm-pii/tests/corpus.rs
+assertion_line: 518
+expression: snapshot
+---
+ssn_dashed [Ssn]
+  input: "SSN 536-90-4413."
+  "536-90-4413"
+    Ssn 4..15 rule 0
+
+ssn_spaced [Ssn]
+  input: "SSN 536 90 4413"
+  "536 90 4413"
+    Ssn 4..15 rule 0
+
+ssn_dotted [Ssn]
+  input: "SSN 536.90.4413"
+  "536.90.4413"
+    Ssn 4..15 rule 0
+
+ssn_compact [Ssn]
+  input: "SSN 536904413"
+  "536904413"
+    Ssn 4..13 rule 0
+
+ssn_invalid_then_valid [Ssn]
+  input: "000-12-3456 536-90-4413"
+  "536-90-4413"
+    Ssn 12..23 rule 0
+
+ssn_mixed_separators [Ssn]
+  input: "536-90.4413 and 536 90-4413"
+  no match
+
+ssn_five_then_four [Ssn]
+  input: "12345-6789"
+  no match
+
+ssn_three_then_six [Ssn]
+  input: "123-456789"
+  no match
+
+ssn_bond_and_year [Ssn]
+  input: "Bond 101.25 2028"
+  no match
+
+ssn_decimal_before [Ssn]
+  input: "x 1.536904413 and 1.536-90-4413"
+  no match
+
+ssn_negative_decimal [Ssn]
+  input: "-0.000088782"
+  no match
+
+ssn_wrong_group_lengths [Ssn]
+  input: "101-25 2028 and 101 25-2028"
+  no match
+
+ssn_area_000 [Ssn]
+  input: "000-90-4413"
+  no match
+
+ssn_area_666 [Ssn]
+  input: "666-90-4413"
+  no match
+
+ssn_area_900s [Ssn]
+  input: "936-90-4413"
+  no match
+
+ssn_group_00 [Ssn]
+  input: "536-00-4413"
+  no match
+
+ssn_serial_0000 [Ssn]
+  input: "536-90-0000"
+  no match
+
+ssn_glued_letters [Ssn]
+  input: "x536904413 536-90-4413_"
+  no match
+
+ssn_two_values [Ssn]
+  input: "123-45-6789,536-90-4413 or 536 90 4413"
+  "123-45-6789"
+    Ssn 0..11 rule 0
+  "536-90-4413"
+    Ssn 12..23 rule 0
+  "536 90 4413"
+    Ssn 27..38 rule 0
+
+ssn_decimal_after [Ssn]
+  input: "536904413.5 and 536-90-4413.5"
+  no match
+
+ssn_glued_digit [Ssn]
+  input: "5369044130"
+  no match
+
+ssn_comma_neighbor [Ssn]
+  input: "1001,536904413"
+  "536904413"
+    Ssn 5..14 rule 0
+
+ssn_after_prefixes [Ssn]
+  input: "+536-90-4413 (536-90-4413) 1-536-90-4413"
+  "536-90-4413"
+    Ssn 1..12 rule 0
+  "536-90-4413"
+    Ssn 14..25 rule 0
+  "536-90-4413"
+    Ssn 29..40 rule 0
+
+sin_spaced [CaSin]
+  input: "My SIN is 046 454 286."
+  "046 454 286"
+    CaSin 10..21 rule 0
+
+sin_dashed [CaSin]
+  input: "046-454-286"
+  "046-454-286"
+    CaSin 0..11 rule 0
+
+sin_compact [CaSin]
+  input: "046454286"
+  "046454286"
+    CaSin 0..9 rule 0
+
+sin_business_number [CaSin]
+  input: "846 454 285"
+  no match
+
+sin_all_zeros [CaSin]
+  input: "000 000 000"
+  no match
+
+sin_dotted [CaSin]
+  input: "046.454.286"
+  no match
+
+sin_decimal [CaSin]
+  input: "The coefficient is -0.000088782."
+  no match
+
+sin_luhn_valid_decimal [CaSin]
+  input: "value 1.046454286"
+  no match
+
+sin_decimal_after [CaSin]
+  input: "046454286.5 and 046 454 286.5"
+  no match
+
+sin_failed_checksum_sequence [CaSin]
+  input: "123 456 789 and 123456789"
+  no match
+
+sin_two_values [CaSin]
+  input: "046-454-286,130-692-544 or 456789015"
+  "046-454-286"
+    CaSin 0..11 rule 0
+  "130-692-544"
+    CaSin 12..23 rule 0
+  "456789015"
+    CaSin 27..36 rule 0
+
+sin_after_group [CaSin]
+  input: "ref 123 046 454 286"
+  "046 454 286"
+    CaSin 8..19 rule 0
+
+sin_windows_share_a_group [CaSin]
+  input: "046 454 286 454 004"
+  "046 454 286 454 004"
+    CaSin 0..11 rule 0
+    CaSin 8..19 rule 0
+
+ssn_and_sin [Ssn, CaSin]
+  input: "ssn 536-90-4413, sin 046-454-286"
+  "536-90-4413"
+    Ssn 4..15 rule 0
+  "046-454-286"
+    CaSin 21..32 rule 1

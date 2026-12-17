@@ -13,5 +13,6 @@ unicode-ident.workspace = true
 winnow = { workspace = true, features = ["simd"] }
 
 [dev-dependencies]
+insta.workspace = true
 regex.workspace = true
 rstest.workspace = true

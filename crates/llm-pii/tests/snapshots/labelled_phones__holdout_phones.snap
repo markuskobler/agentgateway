@@ -1,0 +1,25 @@
+---
+source: crates/llm-pii/tests/labelled_phones.rs
+expression: "score(include_str!(\"holdout_phones.txt\"))"
+---
+95 found, 15 wrongly reported, 2 missed
+
+disagreements
+  [support] "User says the device serial is 3528 0911 2345 678 and it will not boot.": ["0911 2345 678"]
+  [support] "Customer: order 7712340098 never arrived": ["7712340098"]
+  [support] "Refund of 149.99 issued on 2025-03-14, reference 998 221 0044 17": ["998 221 0044"]
+  [json] "{\"phoneNumber\":\"«+442079460444»\",\"accountId\":\"9981234567\"}": ["+442079460444", "9981234567"]
+  [json] "{\"phone_number\": \"«2125550188»\", \"customer_number\": \"2125550188\"}": ["2125550188", "2125550188"]
+  [json] "{\"user_id\":\"8675309123\",\"phone\":null}": ["8675309123"]
+  [logs] "GET /v1/orders/4402219876/items?page=2 200 1532": ["4402219876"]
+  [logs] "allocated 1234567890 bytes of 4294967296": ["4294967296"]
+  [invoices] "Remit to account 0532013000, sort code 12-34-56": ["0532013000"]
+  [invoices] "PO 7000451233 / delivery 8000123456": ["7000451233", "8000123456"]
+  [invoices] "UPS 1Z 999 AA1 01 2345 6784": ["01 2345 6784"]
+  [identifiers] "ASIN B000123456 / UPC 012345678905": ["012345678905"]
+  [identifiers] "meter readings 004512 004618 004733": ["004618 004733"]
+  [international] "São Paulo «(11) 96123-4455» ou «0xx11 2345-6789»": ["(11) 96123-4455"]
+  [layout] "Ph: «020-7946-0600»/«0601»": ["020-7946-0600"]
+  [adversarial] "call(1234567)": ["1234567"]
+
+open

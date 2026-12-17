@@ -1,0 +1,127 @@
+---
+source: crates/llm-pii/tests/corpus.rs
+assertion_line: 518
+expression: snapshot
+---
+plain [Email]
+  input: "Contact ops@example.com for access."
+  "ops@example.com"
+    Email 8..23 rule 0
+
+tagged_and_subdomain [Email]
+  input: "a.b+tag@mail.example.co.uk"
+  "a.b+tag@mail.example.co.uk"
+    Email 0..26 rule 0
+
+sentence_end [Email]
+  input: "Write to ops@example.com."
+  "ops@example.com"
+    Email 9..24 rule 0
+
+angle_brackets [Email]
+  input: "Ops <ops@example.com>"
+  "ops@example.com"
+    Email 5..20 rule 0
+
+markdown_mailto [Email]
+  input: "[ops](mailto:ops@example.com)"
+  "ops@example.com"
+    Email 13..28 rule 0
+
+json [Email]
+  input: "{\"email\":\"ops@example.com\"}"
+  "ops@example.com"
+    Email 10..25 rule 0
+
+unicode_local_part [Email]
+  input: "jöhn.doe@example.com"
+  "jöhn.doe@example.com"
+    Email 0..21 rule 0
+
+cjk_around [Email]
+  input: "电话ops@example.com写道"
+  "电话ops@example.com写道"
+    Email 0..27 rule 0
+
+quoted_local_part [Email]
+  input: "Mail \"ops team\"@example.com now"
+  "\"ops team\"@example.com"
+    Email 5..27 rule 0
+
+ip_literal [Email]
+  input: "Mail ops@[192.0.2.1] now"
+  "ops@[192.0.2.1]"
+    Email 5..20 rule 0
+
+two_ats [Email]
+  input: "a@b.com@c.com"
+  "a@b.com"
+    Email 0..7 rule 0
+
+no_dot [Email]
+  input: "ops@localhost"
+  no match
+
+handle [Email]
+  input: "ping @ops in chat"
+  no match
+
+internationalized_domain [Email]
+  input: "ops@bücher.example"
+  "ops@bücher.example"
+    Email 0..19 rule 0
+
+no_local_part [Email]
+  input: "write to @example.com"
+  no match
+
+no_domain [Email]
+  input: "write to ops@ now"
+  no match
+
+empty_label [Email]
+  input: "ops@example..com"
+  no match
+
+double_dot_local_part [Email]
+  input: "john..doe@example.com"
+  "john..doe@example.com"
+    Email 0..21 rule 0
+
+parenthesized [Email]
+  input: "(ops@example.com)"
+  "ops@example.com"
+    Email 1..16 rule 0
+
+quoted_with_comma [Email]
+  input: "'ops@example.com', then"
+  "'ops@example.com"
+    Email 0..16 rule 0
+
+trailing_question [Email]
+  input: "ops@example.com?"
+  "ops@example.com"
+    Email 0..15 rule 0
+
+quoted_pair [Email]
+  input: "\"a\\\"b\"@example.com"
+  "\"a\\\"b\"@example.com"
+    Email 0..18 rule 0
+
+unclosed_quote [Email]
+  input: "\"ops team@example.com"
+  "team@example.com"
+    Email 5..21 rule 0
+
+phone_in_local_part [Email, Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "john.4155552671@example.com"
+  "john.4155552671@example.com"
+    Email 0..27 rule 0
+    PhoneNumber 5..15 rule 4
+
+phone_beside [Email, Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "ops@example.com 415-555-2671"
+  "ops@example.com"
+    Email 0..15 rule 0
+  "415-555-2671"
+    PhoneNumber 16..28 rule 4

@@ -1,0 +1,203 @@
+# Text with every phone number marked, written before the grammars it checks and never tuned
+# against: «number». `\t`, `\n` and `\u{…}` are escapes.
+# Numbers come from ranges reserved for fiction or published as examples.
+
+[prose]
+Hi Sam, I tried the office twice. My cell is «(303) 555-0148» if you need me before noon.
+You can reach the clinic on «020 7946 0321» between 9 and 5, Monday to Friday.
+We moved in 2019, sold 1200 units in 2020 and 3400 in 2021.
+She left a message from «+44 1632 960 742» but the line cut out.
+Her new number is «07700 900 461», the old one is dead.
+The bridge is 1280 metres long, 27 metres wide and opened on 27 05 1937.
+Please ring «0131 496 0715» and ask for Moira.
+Between 1998 and 2004 the population grew from 450 000 to 512 000.
+Text me: «+1 206 555 0117». I am in GMT-8 until 14 March.
+If nobody answers at «+61 2 5550 4321», try «0491 570 737».
+He ran 10 000 m in 27 30 and 5 000 m in 13 05.
+The hotel gave us «+33 1 99 00 47 12» as the night line.
+Dial «+49 30 23125 888» for the Berlin desk; extension 204 is billing.
+Flight 1847 leaves at 1015 from gate 27, seats 1204 and 1205.
+Our helpline («0800 496 0123») is free.
+Rooms 101-110 and 201-210 are closed, see notice 2024-118.
+Ask for Priya on «+91 98765 01234».
+Mum's landline is still «01632 960 188», unbelievably.
+I paid 1 450 000 yen for it in 1989.
+Ring the bell at number 12, then call «212-555-0173».
+
+[support]
+Agent: can I have a callback number?\nCustomer: sure, «415 555 0162»
+Customer: my ticket is 48211937 and I have been waiting since 02/11
+Agent: calling you on «+1 (312) 555-0199» now
+Customer: that's «0171 3920088», German mobile
+User says the device serial is 3528 0911 2345 678 and it will not boot.
+Customer: order 7712340098 never arrived
+Please confirm the last four digits of your card, 4242, and your phone, «646-555-0130».
+Agent: your reference is 20-118-4471
+Customer: call my wife instead, «+972 50 234 5611»
+Caller ID showed «+1-202-555-0143», no voicemail left
+I typed 1234567 and got error 0x80070057
+Customer: use «+55 11 96123-0987» on WhatsApp please
+Agent: the previous agent noted phone: «5550142»
+Refund of 149.99 issued on 2025-03-14, reference 998 221 0044 17
+mobile number is «08123 456789» ok?
+Customer: no phone, email only. Account 60012345.
+
+[json]
+{"name":"Ann","homePhone":"«5550133»","zip":"94105"}
+{"phoneNumber":"«+442079460444»","accountId":"9981234567"}
+{"mobile":"«9812345670»","pin":"560001"}
+{"contact":{"tel":"«030 23125 600»","fax":"«030 23125 601»"}}
+{"order_id":1002938475,"qty":12}
+{"ts":1718031022,"level":"info","duration_ms":1203344}
+{"phone_number": "«2125550188»", "customer_number": "2125550188"}
+{"lat":52.520008,"lon":13.404954}
+{"isbn":"9780306406157","price":"24.50"}
+{"work_phone":"«(617) 555-0120»","ext":"4411"}
+{"user_id":"8675309123","phone":null}
+{"batteryHeadphones":"12345678"}
+phone: "«+353 20 911 2345»"
+fax_number=«01632960321»
+
+[logs]
+2025-06-01 12:00:01.123 INFO pid=20418 tid=140735 served 1048576 bytes in 120345 us
+Jun 01 12:00:01 host sshd[20144]: Accepted from 10.20.30.40 port 51234
+[1718031022.482910] usb 1-1: new device 1234:5678
+GET /v1/orders/4402219876/items?page=2 200 1532
+GET /call/«+14155550111» 200
+trace=4bf92f3577b34da6a3ce929d0e0e4736 span=00f067aa0ba902b7
+job 20250601-120001-0042 finished with code 0
+kernel: 3.10.0-1160.119.1 on 1718031022
+allocated 1234567890 bytes of 4294967296
+retry 1 of 3 in 1500 ms, next at 1718031025
+sms sent to «+447700900555» status=250
+dialing «0016502530000»...
+mem 8192 4096 2048 1024 512 free
+user=1001 uid=1001 gid=1001 groups=1001,1002,1003
+fw DROP SRC=172.16.0.12 DST=172.16.0.99 LEN=1500
+10.0.0.12 - - [01/Jun/2025:12:00:01 +0000] "GET / HTTP/1.1" 200 612
+
+[invoices]
+Invoice no. 2025-004417, due 30.06.2025, total 1.204,50 EUR
+Invoice 4471120098 for 12 units at 1 250.00
+Remit to account 0532013000, sort code 12-34-56
+VAT GB 123 4567 89, questions: «020 7946 0777»
+Tax no. 21/815/08150, Tel. «030/23125-700»
+Qty 100 200 300 400 Unit 12 24 36 48
+PO 7000451233 / delivery 8000123456
+Steuernummer 093/815/08152
+IBAN DE02 1203 0000 0000 2020 51 BIC BYLADEM1001
+Routing 021000021 account 1234567890123
+UPS 1Z 999 AA1 01 2345 6784
+USPS 9405 5036 9930 0000 0000 00
+Subtotal 1 299 00, VAT 259 80, total 1 558 80
+Rechnung 0211/4471 vom 12.04.2025
+CNPJ 11.222.333/0001-81, Tel «(11) 2345-6701»
+CPF 123.456.789-09
+
+[identifiers]
+SSN on file: 219-09-9999
+SIN 130 692 544 expires 2027
+passport 533380006, issued 2019
+driver licence D1234567 and 99999999
+NPI 1234567893
+MRN 00451234
+IMEI 35 209900 176148 1
+EAN 5901234123457
+ASIN B000123456 / UPC 012345678905
+employee 100482, badge 0044821
+VISA 4012 8888 8888 1881 exp 04 27
+Medicare 1234 56789 1
+container MSCU 123456 7
+DOI 10.1000/182 and arXiv 2301.00234
+lot 2204-1187-03 best before 11 2026
+PAN 5105105105105100, AMEX 371449635398431
+licence key 12345-67890-12345-67890
+GTIN 00012345600012
+meter readings 004512 004618 004733
+
+[international]
+Paris «+33 6 39 98 45 67», Lyon «+33 4 65 71 00 11»
+Madrid: «+34 612 345 678»
+Roma «+39 06 5555 1234»
+Wien «+43 1 23456789»
+Zürich «+41 44 668 18 00» and «044 668 18 00»
+København «+45 32 12 34 56»
+Oslo «+47 21 23 45 67»
+Helsinki «+358 41 2345678»
+Lisboa «+351 212 345 678»
+Athens «+30 21 2345 6789»
+Praha «+420 212 345 678»
+Moscow «+7 495 123-45-67»
+Tokyo «+81 3 1234 5678», mobile «090-1234-5678»
+Seoul «02-312-3456»
+Shanghai «+86 21 5555 1234»
+Singapore «+65 6123 4567»
+Jakarta «(021) 350 1234»
+Manila «+63 2 8123 4567»
+Dubai «+971 4 123 4567»
+Johannesburg «010 123 4567»
+Lagos «0802 123 4567»
+Nairobi «+254 20 201 2345»
+Buenos Aires «+54 11 2345-6789»
+Lima «+51 912 345 678»
+São Paulo «(11) 96123-4455» ou «0xx11 2345-6789»
+Dublin «(020) 912 3456»
+Amsterdam «020-1234567»
+Brussels «02 555 12 12»
+Hamburg «040/55512345», Mobil «0171/3920044»
+Haifa «04-812-3456»
+Sydney «(02) 7010 1234»
+Auckland «09 320 1234»
+Mumbai «022-61234567»
+Call from abroad: «0049 171 3920055»
+
+[layout]
+Contact\tPhone\tCity\nLee\t«718-555-0166»\tNew York
+- «(512) 555-0179» (Austin)\n- «(737) 555-0122» (alt)
+Tel: «415.555.0190» | Fax: «415.555.0191»
+| SKU | 10023 | 4477 | 990 |
+«212-555-0107»,«212-555-0108»;«212-555-0109»
+Phone\n«+1 415 555 0177»\nAddress\n500 3rd St 94107
+Call «202-555-0181»x334 or «202-555-0182» ext. 12
+Call «2025550183»X7
+"«(808) 555-0110»"
+<a href="tel:+1-900">n/a</a>
+<a href="tel:«+18085550110»">call</a>
+Ph: «020-7946-0600»/«0601»
+«1-888-555-0144»
+[«303.555.0101»](tel:«+13035550101»)
+電話：«03-1234-5678»
+
+[adversarial]
+microphone 12345678 and headphones 87654321
+my iPhone 12345678 broke
+saxophone: 5551234
+smartphone 20250601
+recall 5551234 units
+Phone: 10.0.0.1
+Phone: 2025-06-01
+phone: 12:30:45 12345
+telephone pole 1234567
+Phone: 98101-1234
+phone 219-09-9999
+hotel: 5551234
+teleport 5551234
+call(1234567)
+phoneme 1234567
+4155550100abc and 4155550100xyz
+4155550100x4155550101
+1920x1080 3840x2160
+0x4155550100
++1+2+3+4+5+6+7+8
+(123) (456) (7890)
+415--555--0100
+1-2-3 4-5-6 7-8-9
+12/25/2024 - 01/05/2025
+2024/030/23125014
+010/02/2025
+3-3-4 10-10-10
+9,812,345,670
+$4155550100
+-415.5550100
+1.800.555
+99-99-99-99

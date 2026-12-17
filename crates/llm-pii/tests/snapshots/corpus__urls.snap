@@ -1,0 +1,60 @@
+---
+source: crates/llm-pii/tests/corpus.rs
+expression: snapshot
+---
+with_scheme [Url]
+  input: "Open https://example.com/a?token=abc now"
+  "https://example.com/a?token=abc"
+    Url 5..36 rule 0
+
+www [Url]
+  input: "see www.example.com, ok"
+  "www.example.com"
+    Url 4..19 rule 0
+
+sentence_end [Url]
+  input: "See https://example.com/docs."
+  "https://example.com/docs"
+    Url 4..28 rule 0
+
+markdown_link [Url]
+  input: "see [docs](https://example.com/a_(b)) now"
+  "https://example.com/a_(b)"
+    Url 11..36 rule 0
+
+json [Url]
+  input: "{\"url\": \"https://example.com/a\"}"
+  "https://example.com/a"
+    Url 9..30 rule 0
+
+cjk_around [Url]
+  input: "详见https://example.com/a。然后"
+  "https://example.com/a"
+    Url 6..27 rule 0
+
+bare_domain [Url]
+  input: "example.com is not a URL here"
+  no match
+
+email_in_url [Url, Email, Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "https://user:pass@example.com/x"
+  "https://user:pass@example.com/x"
+    Url 0..31 rule 0
+    Email 13..29 rule 1
+
+mailto [Url, Email, Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "mailto:ops@example.com"
+  "ops@example.com"
+    Email 7..22 rule 1
+
+phone_in_url [Url, Email, Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "https://example.com/call/415-555-2671"
+  "https://example.com/call/415-555-2671"
+    Url 0..37 rule 0
+    PhoneNumber 25..37 rule 5
+
+card_in_query [Url, Email, Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "https://pay.example.com/?card=4111111111111111"
+  "https://pay.example.com/?card=4111111111111111"
+    Url 0..46 rule 0
+    CreditCard 30..46 rule 4

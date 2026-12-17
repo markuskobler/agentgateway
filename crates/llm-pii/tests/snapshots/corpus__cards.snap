@@ -1,0 +1,129 @@
+---
+source: crates/llm-pii/tests/corpus.rs
+assertion_line: 518
+expression: snapshot
+---
+visa_compact [CreditCard]
+  input: "4111111111111111"
+  "4111111111111111"
+    CreditCard 0..16 rule 0
+
+visa_spaced [CreditCard]
+  input: "card 4111 1111 1111 1111 ok"
+  "4111 1111 1111 1111"
+    CreditCard 5..24 rule 0
+
+visa_hyphenated [CreditCard]
+  input: "card 4111-1111-1111-1111."
+  "4111-1111-1111-1111"
+    CreditCard 5..24 rule 0
+
+mastercard [CreditCard]
+  input: "5555-5555-5555-4444"
+  "5555-5555-5555-4444"
+    CreditCard 0..19 rule 0
+
+amex_compact [CreditCard]
+  input: "378282246310005"
+  "378282246310005"
+    CreditCard 0..15 rule 0
+
+amex_spaced [CreditCard]
+  input: "3782 822463 10005"
+  "3782 822463 10005"
+    CreditCard 0..17 rule 0
+
+invalid_checksum [CreditCard]
+  input: "4111 1111 1111 1112"
+  no match
+
+mixed_separators [CreditCard]
+  input: "4111-1111 1111-1111"
+  "4111-1111 1111-1111"
+    CreditCard 0..19 rule 0
+
+valid_suffix_after_rejected_prefix [CreditCard]
+  input: "x 4000 4111 1111 1111 1111"
+  "4111 1111 1111 1111"
+    CreditCard 7..26 rule 0
+
+two_valid_overlapping_windows [CreditCard]
+  input: "4008 4111 1111 1111 1111"
+  "4008 4111 1111 1111 1111"
+    CreditCard 0..19 rule 0
+    CreditCard 5..24 rule 0
+
+decimal_fraction [CreditCard]
+  input: "0.4111111111111111"
+  no match
+
+decimal_whole [CreditCard]
+  input: "4111111111111111.5"
+  no match
+
+two_cards [CreditCard]
+  input: "4111-1111-1111-1111 and 5555-5555-5555-4444"
+  "4111-1111-1111-1111"
+    CreditCard 0..19 rule 0
+  "5555-5555-5555-4444"
+    CreditCard 24..43 rule 0
+
+in_parens [CreditCard]
+  input: "(4111 1111 1111 1111)"
+  "4111 1111 1111 1111"
+    CreditCard 1..20 rule 0
+
+glued_letters [CreditCard]
+  input: "x4111111111111111 4111111111111111é"
+  no match
+
+glued_digit [CreditCard]
+  input: "44111111111111111"
+  no match
+
+diners_layout [CreditCard]
+  input: "3056 930902 5904"
+  "3056 930902 5904"
+    CreditCard 0..16 rule 0
+
+thirteen_digits [CreditCard]
+  input: "4222222222222"
+  "4222222222222"
+    CreditCard 0..13 rule 0
+
+nineteen_digits [CreditCard]
+  input: "4111111111111111110"
+  "4111111111111111110"
+    CreditCard 0..19 rule 0
+
+twelve_digits [CreditCard]
+  input: "411111111117"
+  no match
+
+twenty_digits [CreditCard]
+  input: "41111111111111111115"
+  no match
+
+issuer_7 [CreditCard]
+  input: "7111111111111114"
+  no match
+
+issuer_8 [CreditCard]
+  input: "8111111111111112"
+  no match
+
+issuer_9 [CreditCard]
+  input: "9111111111111110"
+  no match
+
+issuer_0 [CreditCard]
+  input: "0111111111111119"
+  no match
+
+dotted [CreditCard]
+  input: "4111.1111.1111.1111"
+  no match
+
+wrong_layout [CreditCard]
+  input: "41111 1111 1111 111"
+  no match

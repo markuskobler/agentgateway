@@ -1,0 +1,176 @@
+---
+source: crates/llm-pii/tests/corpus.rs
+assertion_line: 518
+expression: snapshot
+---
+adjacent_international [PhoneNumber]
+  input: "+1 212 555 0100 +44 20 7946 0958"
+  "+1 212 555 0100"
+    PhoneNumber 0..15 rule 0
+  "+44 20 7946 0958"
+    PhoneNumber 16..32 rule 0
+
+adjacent_comma [PhoneNumber]
+  input: "212-555-0100,646-555-0199"
+  "212-555-0100"
+    PhoneNumber 0..12 rule 0
+  "646-555-0199"
+    PhoneNumber 13..25 rule 0
+
+tab_separated [PhoneNumber]
+  input: "212-555-0100\t646-555-0199"
+  "212-555-0100"
+    PhoneNumber 0..12 rule 0
+  "646-555-0199"
+    PhoneNumber 13..25 rule 0
+
+tab_inside [PhoneNumber]
+  input: "212\t555\t0100"
+  no match
+
+nonbreaking_spaces [PhoneNumber]
+  input: "212\u{a0}555\u{a0}0100"
+  "212\u{a0}555\u{a0}0100"
+    PhoneNumber 0..14 rule 0
+
+narrow_nonbreaking_spaces [PhoneNumber]
+  input: "212\u{202f}555\u{202f}0100"
+  "212\u{202f}555\u{202f}0100"
+    PhoneNumber 0..16 rule 0
+
+newline_ends_number [PhoneNumber]
+  input: "Call (212) 555-0100\n123 in the next line"
+  "(212) 555-0100"
+    PhoneNumber 5..19 rule 0
+
+newline_inside [PhoneNumber]
+  input: "212 555\n0100"
+  no match
+
+sentence_punctuation [PhoneNumber]
+  input: "call 212-555-0100 or +1-646-555-0199 or (718) 555-0142."
+  "212-555-0100"
+    PhoneNumber 5..17 rule 0
+  "+1-646-555-0199"
+    PhoneNumber 21..36 rule 0
+  "(718) 555-0142"
+    PhoneNumber 40..54 rule 0
+
+parens_around [PhoneNumber]
+  input: "Call (415-555-2671)"
+  "415-555-2671"
+    PhoneNumber 6..18 rule 0
+
+area_code_parens [PhoneNumber]
+  input: "(415) 555-2671"
+  "(415) 555-2671"
+    PhoneNumber 0..14 rule 0
+
+unmatched_open_paren [PhoneNumber]
+  input: "(415 555 2671"
+  "415 555 2671"
+    PhoneNumber 1..13 rule 0
+
+unmatched_close_paren [PhoneNumber]
+  input: "415) 555-2671"
+  "415) 555-2671"
+    PhoneNumber 0..13 rule 0
+
+dotted [PhoneNumber]
+  input: "212.555.0100 646.555.0199"
+  "212.555.0100"
+    PhoneNumber 0..12 rule 0
+  "646.555.0199"
+    PhoneNumber 13..25 rule 0
+
+slash_separated [PhoneNumber]
+  input: "212-555-0100 / 646-555-0199"
+  "212-555-0100"
+    PhoneNumber 0..12 rule 0
+  "646-555-0199"
+    PhoneNumber 15..27 rule 0
+
+after_invalid_card [PhoneNumber]
+  input: "4111 1111 1111 1112 415 555 2671"
+  "415 555 2671"
+    PhoneNumber 20..32 rule 0
+
+valid_card_alone [PhoneNumber]
+  input: "4111 1111 1111 1111"
+  no match
+
+valid_card_alone_with_cards [PhoneNumber, CreditCard]
+  input: "4111 1111 1111 1111"
+  "4111 1111 1111 1111"
+    CreditCard 0..19 rule 1
+
+before_valid_card_phone_only [PhoneNumber]
+  input: "415 555 2671 4111 1111 1111 1111"
+  "415 555 2671"
+    PhoneNumber 0..12 rule 0
+
+after_valid_card_phone_only [PhoneNumber]
+  input: "4111 1111 1111 1111 0207 946 0958"
+  "0207 946 0958"
+    PhoneNumber 20..33 rule 0
+
+after_invalid_card_with_cards [PhoneNumber, CreditCard]
+  input: "4111 1111 1111 1112 415 555 2671"
+  "415 555 2671"
+    PhoneNumber 20..32 rule 0
+
+before_valid_card [PhoneNumber, CreditCard]
+  input: "415 555 2671 4111 1111 1111 1111"
+  "415 555 2671"
+    PhoneNumber 0..12 rule 0
+  "4111 1111 1111 1111"
+    CreditCard 13..32 rule 1
+
+after_valid_card [PhoneNumber, CreditCard]
+  input: "4111 1111 1111 1111 0207 946 0958"
+  "4111 1111 1111 1111"
+    CreditCard 0..19 rule 1
+  "0207 946 0958"
+    PhoneNumber 20..33 rule 0
+
+german_local [PhoneNumber]
+  input: "0301 2345 6789"
+  "0301 2345 6789"
+    PhoneNumber 0..14 rule 0
+
+whole_or_halves [PhoneNumber]
+  input: "5552671 5552671"
+  no match
+
+letters_around [PhoneNumber]
+  input: "电话4155552671号 and 4155552671é"
+  "4155552671"
+    PhoneNumber 6..16 rule 0
+  "4155552671"
+    PhoneNumber 24..34 rule 0
+
+leading_dot [PhoneNumber]
+  input: ".4155552671"
+  "4155552671"
+    PhoneNumber 1..11 rule 0
+
+in_email [PhoneNumber]
+  input: "mail john.4155552671@example.com now"
+  "4155552671"
+    PhoneNumber 10..20 rule 0
+
+markdown [PhoneNumber]
+  input: "**Call** `415-555-2671` or [mail](mailto:a@example.com)."
+  "415-555-2671"
+    PhoneNumber 10..22 rule 0
+
+json_with_ssn [PhoneNumber, Ssn]
+  input: "{\"phone\":\"415-555-2671\",\"ssn\":\"536-90-4413\"}"
+  "415-555-2671"
+    PhoneNumber 10..22 rule 0
+  "536-90-4413"
+    Ssn 31..42 rule 1
+
+fullwidth_digits [PhoneNumber]
+  input: "４１５-５５５-２６７１"
+  no match

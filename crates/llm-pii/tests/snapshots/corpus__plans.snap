@@ -1,0 +1,72 @@
+---
+source: crates/llm-pii/tests/corpus.rs
+assertion_line: 518
+expression: snapshot
+---
+same_digits_ssn_first [Ssn, CaSin]
+  input: "id 046454286 ok"
+  "046454286"
+    Ssn 3..12 rule 0
+    CaSin 3..12 rule 1
+
+same_digits_sin_first [CaSin, Ssn]
+  input: "id 046454286 ok"
+  "046454286"
+    CaSin 3..12 rule 0
+    Ssn 3..12 rule 1
+
+same_digits_ssn_only [Ssn]
+  input: "id 046454286 ok"
+  "046454286"
+    Ssn 3..12 rule 0
+
+same_digits_sin_only [CaSin]
+  input: "id 046454286 ok"
+  "046454286"
+    CaSin 3..12 rule 0
+
+repeated_kind [Ssn, Ssn]
+  input: "536-90-4413"
+  "536-90-4413"
+    Ssn 0..11 rule 0
+    Ssn 0..11 rule 1
+
+cards_only [CreditCard]
+  input: "ssn 536-90-4413 card 4111 1111 1111 1111"
+  "4111 1111 1111 1111"
+    CreditCard 21..40 rule 0
+
+identifiers_only [Ssn, CaSin]
+  input: "ssn 536-90-4413 card 4111 1111 1111 1111"
+  "536-90-4413"
+    Ssn 4..15 rule 0
+
+all_numeric [Ssn, CaSin, CreditCard]
+  input: "ssn 536-90-4413 card 4111 1111 1111 1111"
+  "536-90-4413"
+    Ssn 4..15 rule 0
+  "4111 1111 1111 1111"
+    CreditCard 21..40 rule 2
+
+nothing_enabled []
+  input: "ssn 536-90-4413 card 4111 1111 1111 1111"
+  no match
+
+custom_slots [Custom, Ssn, Custom, CreditCard]
+  input: "ssn 536-90-4413 card 4111 1111 1111 1111"
+  "536-90-4413"
+    Ssn 4..15 rule 1
+  "4111 1111 1111 1111"
+    CreditCard 21..40 rule 3
+
+only_custom_slots [Custom, Custom]
+  input: "ssn 536-90-4413 card 4111 1111 1111 1111"
+  no match
+
+card_rule_twice [CreditCard, Ssn, CreditCard]
+  input: "ssn 536-90-4413 card 4111 1111 1111 1111"
+  "536-90-4413"
+    Ssn 4..15 rule 1
+  "4111 1111 1111 1111"
+    CreditCard 21..40 rule 0
+    CreditCard 21..40 rule 2

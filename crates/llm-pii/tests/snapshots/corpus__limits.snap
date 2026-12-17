@@ -1,0 +1,104 @@
+---
+source: crates/llm-pii/tests/corpus.rs
+assertion_line: 518
+expression: snapshot
+---
+empty_input [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: ""
+  no match
+
+long_digit_run [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "11111111111111111111111111111111111111111111111111111111111111111111111111111111" and 220 more bytes
+  no match
+
+ssn_after_zero_run [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "00000000000000000000000000000000000000000000000000000000000000000000000000000000" and 32 more bytes
+  "536-90-4413"
+    Ssn 101..112 rule 0
+
+card_after_long_run [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "99999999999999999999999999999999999999999999999999999999999999999999999999999999" and 140 more bytes
+  "4111 1111 1111 1111"
+    CreditCard 201..220 rule 2
+
+card_across_run_cap [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "99999999999999999999999999999999999999999999999999999999999999999999999999999999" and 185 more bytes
+  "4111 1111 1111 1111"
+    CreditCard 246..265 rule 2
+
+ssn_across_run_cap [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "11111111111111111111111111111111111111111111111111111111111111111111111111111111" and 182 more bytes
+  "536-90-4413"
+    Ssn 251..262 rule 0
+
+phone_after_long_run [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 " and 192 more bytes
+  "1 415 555 2671"
+    PhoneNumber 258..272 rule 3
+
+phone_across_run_cap [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "11111111111111111111111111111111111111111111111111111111111111111111111111111111" and 173 more bytes
+  "415 555 2671"
+    PhoneNumber 241..253 rule 3
+
+wide_phone_spacing [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "+1   (415)   555   -   2671"
+  "+1   (415)   555   -   2671"
+    PhoneNumber 0..27 rule 3
+
+phone_within_32_bytes [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "+1 (415) 555 - 2671"
+  "+1 (415) 555 - 2671"
+    PhoneNumber 0..19 rule 3
+
+phone_beyond_32_bytes [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "+1     (415)     555     -     2671"
+  "(415)     555     -     2671"
+    PhoneNumber 7..35 rule 3
+
+seven_word_phone [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "+1 4 1 5 5 5 5 2 6 7 1"
+  no match
+
+sixteen_digit_phone_run [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "+1 415 555 2671 0000"
+  "+1 415 555 2671"
+    PhoneNumber 0..15 rule 3
+
+utf8_after_phone [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "4155552671é"
+  "4155552671"
+    PhoneNumber 0..10 rule 3
+
+repeated_hyphens [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "--------------------------------------------------------------------------------" and 220 more bytes
+  no match
+
+doubled_card_separators [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "4111--1111--1111--1111"
+  no match
+
+utf8_before_ssn [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "ñ536-90-4413"
+  no match
+
+unicode_letters_around_ssn [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "é536-90-4413é"
+  no match
+
+fullwidth_digits [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "５３６-９０-４４１３"
+  no match
+
+arabic_indic_digits [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "٥٣٦-٩٠-٤٤١٣"
+  no match
+
+json [Ssn, CaSin, CreditCard, PhoneNumber]
+  input: "{\"ssn\":\"536-90-4413\",\"sin\":\"046 454 286\",\"card\":\"4111111111111111\"}"
+  "536-90-4413"
+    Ssn 8..19 rule 0
+  "046 454 286"
+    CaSin 28..39 rule 1
+  "4111111111111111"
+    CreditCard 49..65 rule 2
