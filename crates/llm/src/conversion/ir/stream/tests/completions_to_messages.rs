@@ -357,6 +357,56 @@ fn interleaved_calls_keep_separate_blocks() {
 }
 
 #[test]
+fn keeps_each_signed_reasoning_block_apart() {
+	let output = run(vec![
+		chunk(&json!({"index": 0, "delta": {"reasoning_content": "a"}})),
+		chunk(&json!({"index": 0, "delta": {"reasoning_signature": "sig0"}})),
+		chunk(&json!({"index": 0, "delta": {"reasoning_content": "b"}})),
+		chunk(&json!({"index": 0, "delta": {"reasoning_signature": "sig1"}})),
+		// Withheld reasoning sends a signature without text.
+		chunk(&json!({"index": 0, "delta": {"reasoning_signature": "sig2"}})),
+		finish("stop"),
+		usage(1, 1, 2),
+	]);
+	assert_eq!(
+		shapes(&output),
+		[
+			"message_start",
+			"content_block_start 0 thinking",
+			"content_block_delta 0 thinking_delta",
+			"content_block_delta 0 signature_delta",
+			"content_block_stop 0",
+			"content_block_start 1 thinking",
+			"content_block_delta 1 thinking_delta",
+			"content_block_delta 1 signature_delta",
+			"content_block_stop 1",
+			"content_block_start 2 thinking",
+			"content_block_delta 2 signature_delta",
+			"content_block_stop 2",
+			"message_delta",
+			"message_stop",
+		]
+	);
+	let deltas: Vec<&Value> = output
+		.sent()
+		.into_iter()
+		.filter(|event| event["type"] == "content_block_delta")
+		.map(|event| &event["delta"])
+		.collect();
+	assert_eq!(
+		deltas,
+		[
+			&json!({"type": "thinking_delta", "thinking": "a"}),
+			&json!({"type": "signature_delta", "signature": "sig0"}),
+			&json!({"type": "thinking_delta", "thinking": "b"}),
+			&json!({"type": "signature_delta", "signature": "sig1"}),
+			&json!({"type": "signature_delta", "signature": "sig2"}),
+		]
+	);
+	assert_eq!(json!(output.dropped), json!({}));
+}
+
+#[test]
 fn sends_tool_call_signatures_in_thinking_blocks() {
 	let signature = json!({"google": {"thought_signature": "sig"}});
 	let output = run(vec![
@@ -500,14 +550,6 @@ fn ignores_calls_after_message_stop() {
 		calls(&json!([{"index": 0, "function": {"arguments": "x".repeat(100)}}])),
 	],
 	&REPLY[..3],
-)]
-#[case::signature_and_arguments(
-	vec![
-		chunk(&json!({"index": 0, "delta": {"reasoning_content": "r"}})),
-		chunk(&json!({"index": 0, "delta": {"reasoning_signature": "s".repeat(200)}})),
-		calls(&json!([{"index": 0, "id": "call_1", "function": {"arguments": "x".repeat(150)}}])),
-	],
-	&["message_start", "content_block_start 0 thinking", "content_block_delta 0 thinking_delta"],
 )]
 fn buffer_limit_rejects_held_output(#[case] mut pieces: Vec<Piece>, #[case] start: &[&str]) {
 	pieces.extend([finish("tool_calls"), usage(1, 1, 2)]);
